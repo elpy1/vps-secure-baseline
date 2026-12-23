@@ -150,12 +150,16 @@
     - not sshd_password_authentication | bool
     - not sshd_skip_authorized_keys_check | bool
   block:
+    # "become: false" alone is not enough: ansible_become set for the host in
+    # the inventory overrides the keyword, and the answer would be root.
     - name: Read the login user of the current session
       ansible.builtin.command:
         argv:
           - id
           - -un
       become: false
+      vars:
+        ansible_become: false
       register: sshd_session_user
       changed_when: false
       failed_when: false

@@ -243,7 +243,10 @@ to the new port. Later runs connect there directly.
 
 The port to keep open during the change is read from the running SSH session
 on the host, so it is right even when `ansible_port` is not set or the
-controller reaches the host through a forwarded port. Set
+controller reaches the host through a forwarded port. `ansible_become: true`
+in the inventory does not get in the way of that. If the session cannot be
+read at all, because the connection is not SSH or become is forced with
+`-e ansible_become=true`, the playbook refuses to change the port. Set
 `sshd_current_connection_port_override` only when another port has to stay
 open instead. The playbook then logs in on `sshd_port` at the same address: if
 the host is only reachable through port forwarding, forward the new port

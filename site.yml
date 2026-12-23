@@ -65,13 +65,17 @@
     # SSH_CONNECTION ends with the port this login arrived on at the host.
     # That is the port sshd and the firewall have to keep open, also when the
     # controller reaches it through a forwarded port or an ssh_config entry.
-    # sudo drops the variable, so this runs as the login user.
+    # sudo drops the variable, so this runs as the login user. "become: false"
+    # alone is not enough for that: ansible_become set for the host in the
+    # inventory overrides the keyword.
     - name: Read the SSH connection of the current session
       ansible.builtin.command:
         argv:
           - printenv
           - SSH_CONNECTION
       become: false
+      vars:
+        ansible_become: false
       register: sshd_session_connection
       changed_when: false
       failed_when: false
@@ -79,6 +83,7 @@
 
     - name: Resolve current SSH connection port
       ansible.builtin.set_fact:
+        sshd_session_port_known: "{{ sshd_session_port | length > 0 }}"
         sshd_current_connection_port: >-
           {{
             (
@@ -104,6 +109,23 @@
             | unique
             | list
           }}
+
+    # Without the port from the session, the port to keep open would be a
+    # guess from the inventory, and the login on the new port could not be
+    # checked afterwards.
+    - name: Refuse to change the SSH port when the port of this session is unknown
+      ansible.builtin.assert:
+        that:
+          - sshd_session_port_known | bool or not sshd_reconnect_required | bool
+        fail_msg: >-
+          sshd_port is {{ sshd_port }}, and going by the inventory this
+          session uses port {{ sshd_current_connection_port }}, but the
+          playbook could not read from the session which port of the host it
+          really arrived on (SSH_CONNECTION is not set for the login user).
+          It does not change the SSH port on a guess. This happens when the
+          connection is not SSH, or when become is forced with
+          -e ansible_become=true; run the playbook over SSH without that
+          option to change the SSH port.
 
     - name: Check zram prerequisites before changing anything
       ansible.builtin.include_role:
