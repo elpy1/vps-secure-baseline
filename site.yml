@@ -7,6 +7,36 @@
   gather_facts: true
 
   pre_tasks:
+    # Older collections that happen to be installed on the controller are
+    # used silently otherwise, and their modules behave differently.
+    - name: Check the Ansible collections on the controller
+      block:
+        - name: Assert the required Ansible collections are installed on the controller
+          ansible.builtin.assert:
+            that:
+              - >-
+                baseline_collection_installed == '*'
+                or (baseline_collection_installed | default('0', true)) is version(item.version, '>=')
+            fail_msg: >-
+              This playbook needs {{ item.name }} {{ item.version }} or newer, but
+              the controller has
+              {{ baseline_collection_installed | default('no version of it', true) }}.
+            quiet: true
+          vars:
+            baseline_collection_installed: "{{ lookup('community.general.collection_version', item.name) }}"
+          loop: "{{ (lookup('ansible.builtin.file', playbook_dir ~ '/requirements.yml') | from_yaml)['collections'] }}"
+          loop_control:
+            label: "{{ item.name }}"
+      rescue:
+        # The lookup above is itself part of community.general, so a controller
+        # without that collection fails there with a less helpful error.
+        - name: Stop because a required Ansible collection is missing or too old
+          ansible.builtin.fail:
+            msg: >-
+              The controller does not have the Ansible collections that
+              requirements.yml lists, or only older versions of them. Run:
+              ansible-galaxy collection install -r requirements.yml
+
     - name: Assert supported operating system
       ansible.builtin.assert:
         that:

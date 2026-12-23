@@ -52,6 +52,9 @@ something newer.
    ansible-galaxy collection install -r requirements.yml
    ```
 
+   The playbook refuses to start when the controller only has older
+   versions of them than `requirements.yml` lists.
+
    For local lint/CI parity, install the pinned development toolchain too:
 
    ```bash
