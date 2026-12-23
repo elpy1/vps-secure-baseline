@@ -1,4 +1,17 @@
 ---
+- name: Assert supported sshd settings
+  ansible.builtin.assert:
+    that:
+      - >-
+        sshd_permit_root_login_value in
+        ['yes', 'no', 'prohibit-password', 'without-password', 'forced-commands-only']
+      - (sshd_port | int) >= 1
+      - (sshd_port | int) <= 65535
+    fail_msg: >-
+      sshd_permit_root_login must be one of yes, no, prohibit-password or
+      forced-commands-only (got '{{ sshd_permit_root_login }}'), and sshd_port
+      must be a port number between 1 and 65535 (got '{{ sshd_port }}').
+
 - name: Ensure sshd drop-in directory exists
   ansible.builtin.file:
     path: /etc/ssh/sshd_config.d

@@ -7,6 +7,14 @@ sshd_socket_unit_name: ssh.socket
 # port the controller is still connected on while it moves to a new sshd_port.
 sshd_transition_ports: []
 sshd_listen_ports: "{{ ([sshd_port] + sshd_transition_ports) | map('string') | unique | list }}"
+# YAML reads an unquoted yes or no as a boolean. Turn it back into the sshd
+# keyword instead of rendering "True" or "False".
+sshd_permit_root_login_value: >-
+  {{
+    ('yes' if sshd_permit_root_login else 'no')
+    if sshd_permit_root_login is boolean
+    else sshd_permit_root_login
+  }}
 sshd_manage_selinux_port: >-
   {{
     ansible_facts['os_family'] == 'RedHat'
