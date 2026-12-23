@@ -14,13 +14,42 @@
         connect_timeout: 5
         sleep: 2
 
+    # A login that works proves nothing while it can still reach the old
+    # port: a forwarded port, an ssh_config entry or a port given with -e,
+    # which set_fact cannot override, may lead back to it.
+    - name: Read the SSH connection of the new session
+      ansible.builtin.command:
+        argv:
+          - printenv
+          - SSH_CONNECTION
+      become: false
+      vars:
+        ansible_become: false
+      register: sshd_new_session_connection
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the new session arrived on the configured SSH port
+      ansible.builtin.assert:
+        that:
+          - sshd_new_session_fields | length == 4
+          - sshd_new_session_fields[3] == (sshd_port | string)
+        fail_msg: >-
+          Ansible logged in again, but not on port {{ sshd_port }} of the
+          host. SSH_CONNECTION of the new session is
+          "{{ sshd_new_session_connection.stdout | default('') | trim }}";
+          its last field is the port the login arrived on.
+      vars:
+        sshd_new_session_fields: "{{ (sshd_new_session_connection.stdout | default('')).split() }}"
+
   rescue:
-    - name: Stop because the new SSH port cannot be reached
+    - name: Stop because a login on the new SSH port could not be confirmed
       ansible.builtin.fail:
         msg: >-
-          Could not log in on the new SSH port {{ sshd_port }} (see the error
-          above). Nothing has been taken away: sshd still listens on port
-          {{ sshd_current_connection_port }} as well, and the host firewall
-          still allows it. Fix the cause, for example a provider firewall or
-          security group that does not allow port {{ sshd_port }} yet, then
-          run the playbook again.
+          Could not confirm a login on the new SSH port {{ sshd_port }} (see
+          the error above). Nothing has been taken away: sshd still listens on
+          port {{ sshd_current_connection_port }} as well, and the host
+          firewall still allows it. Fix the cause, for example a provider
+          firewall or security group that does not allow port {{ sshd_port }}
+          yet, or a forwarded port or a port given with -e that leads to
+          another port of the host, then run the playbook again.

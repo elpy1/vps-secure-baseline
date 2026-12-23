@@ -230,11 +230,14 @@ you out:
 
 1. The firewall and sshd are opened on the new port while the port Ansible is
    connected on stays open as well.
-2. Ansible logs in again on the new port. Only after that succeeds are the old
-   sshd listener and the old firewall allowance removed.
+2. Ansible logs in again on the new port and reads from the new session
+   which port of the host the login arrived on. Only when that is the new
+   port are the old sshd listener and the old firewall allowance removed.
 
 If the new port cannot be reached, for example because a provider firewall or
-security group does not allow it yet, the play stops at step 2. Nothing has
+security group does not allow it yet, the play stops at step 2. The same
+happens when the login works but reaches the host on another port, for
+example through a forwarded port that still leads to the old one. Nothing has
 been removed at that point: the old port keeps working, and you can run the
 playbook again once the new port is reachable.
 
