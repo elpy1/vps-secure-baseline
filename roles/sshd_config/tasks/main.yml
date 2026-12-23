@@ -190,6 +190,11 @@
           sshd_password_authentication=true for this host, or set
           sshd_skip_authorized_keys_check=true if you use external SSH auth.
 
+- name: Check for an existing sshd baseline drop-in
+  ansible.builtin.stat:
+    path: "{{ sshd_config_path }}"
+  register: sshd_dropin_before
+
 - name: Manage sshd baseline drop-in safely
   block:
     - name: Install sshd baseline drop-in
@@ -208,6 +213,8 @@
       when: sshd_dropin_result.changed
 
   rescue:
+    # Undo only what this run did. A failure before the file was replaced
+    # must leave an existing, working drop-in alone.
     - name: Restore previous sshd drop-in from backup
       ansible.builtin.copy:
         src: "{{ sshd_dropin_result.backup_file }}"
@@ -216,23 +223,26 @@
         owner: root
         group: root
         mode: "0644"
-      when:
-        - sshd_dropin_result is defined
-        - sshd_dropin_result.backup_file is defined
+      when: sshd_dropin_result.backup_file is defined
 
-    - name: Remove invalid sshd drop-in when no backup exists
+    - name: Remove the new sshd drop-in when there was none before
       ansible.builtin.file:
         path: "{{ sshd_config_path }}"
         state: absent
-      when:
-        - sshd_dropin_result is defined
-        - sshd_dropin_result.backup_file is not defined
+      when: not sshd_dropin_before.stat.exists
 
-    - name: Stop after restoring previous sshd configuration
+    - name: Remove the backup of the restored sshd drop-in
+      ansible.builtin.file:
+        path: "{{ sshd_dropin_result.backup_file }}"
+        state: absent
+      when: sshd_dropin_result.backup_file is defined
+
+    - name: Stop after rolling back the sshd drop-in
       ansible.builtin.fail:
         msg: >-
-          Refused to keep the new sshd drop-in because validation failed.
-          The previous drop-in has been restored.
+          The sshd drop-in was not updated because installing or validating
+          it failed (see the error above). {{ sshd_config_path }} is back in
+          the state it was in before this run.
 
 - name: Check whether sshd already listens on the configured port
   ansible.builtin.command:
@@ -272,6 +282,14 @@
     port: "{{ sshd_port | int }}"
     state: started
     timeout: 30
+
+# The backup only exists so a rejected drop-in can be rolled back. Once sshd
+# runs with the new one, it would just pile up next to it.
+- name: Remove the backup of the replaced sshd drop-in
+  ansible.builtin.file:
+    path: "{{ sshd_dropin_result.backup_file }}"
+    state: absent
+  when: sshd_dropin_result.backup_file is defined
 
 - name: Remove stale managed SSH SELinux custom ports
   community.general.seport:
