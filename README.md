@@ -187,6 +187,9 @@ something newer.
    kernel (`/run/reboot-required` on Debian-family hosts,
    `dnf needs-restarting` on Rocky Linux / AlmaLinux). Set
    `baseline_reboot_when_required: true` to have it reboot the host then.
+   After such a reboot it checks the zram swap again, because a new kernel
+   can come without the zram module (see step 3), and stops with
+   instructions if the swap cannot be started.
 
 ## Development
 

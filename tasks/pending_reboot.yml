@@ -34,9 +34,27 @@
 - name: Reboot to finish the applied updates
   ansible.builtin.reboot:
     msg: Reboot by the VPS baseline playbook to finish applied updates
+  register: baseline_reboot_result
   when:
     - baseline_reboot_pending | bool
     - baseline_reboot_when_required | default(false) | bool
+
+# A new kernel can come without the zram module. The host would then run
+# without its swap, and nothing would say so.
+- name: Check zram swap after the reboot
+  when:
+    - baseline_reboot_result is changed
+    - not ansible_check_mode
+    - zram_enabled | bool
+  block:
+    - name: Read the kernel facts of the rebooted host
+      ansible.builtin.setup:
+        gather_subset:
+          - platform
+
+    - name: Apply zram role again after the reboot
+      ansible.builtin.include_role:
+        name: zram
 
 - name: Report a pending reboot
   ansible.builtin.debug:
