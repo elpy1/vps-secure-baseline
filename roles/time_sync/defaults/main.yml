@@ -1,7 +1,23 @@
 ---
-time_sync_backend: "{{ 'chrony' if ansible_facts['os_family'] == 'RedHat' else 'systemd_timesyncd' }}"
+# chrony and systemd-timesyncd cannot be installed side by side on
+# Debian-family hosts: installing one removes the other. Keep chrony where the
+# image already ships it, as Ubuntu 26.04 does, and use systemd-timesyncd
+# otherwise. Set this to chrony or systemd_timesyncd to choose explicitly.
+time_sync_backend: >-
+  {{
+    'chrony'
+    if ansible_facts['os_family'] == 'RedHat'
+    or (time_sync_chronyd_binary.stat.exists | default(false))
+    else 'systemd_timesyncd'
+  }}
+time_sync_chronyd_path: /usr/sbin/chronyd
 time_sync_package_name: "{{ 'chrony' if time_sync_backend == 'chrony' else 'systemd-timesyncd' }}"
-time_sync_service_name: "{{ 'chronyd' if time_sync_backend == 'chrony' else 'systemd-timesyncd' }}"
+time_sync_service_name: >-
+  {{
+    'systemd-timesyncd'
+    if time_sync_backend != 'chrony'
+    else ('chronyd' if ansible_facts['os_family'] == 'RedHat' else 'chrony')
+  }}
 time_sync_status_property: NTPSynchronized
 time_sync_wait_retries: 6
 time_sync_wait_delay: 10

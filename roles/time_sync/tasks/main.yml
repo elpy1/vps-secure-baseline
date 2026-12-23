@@ -1,4 +1,17 @@
 ---
+- name: Check for an installed chrony
+  ansible.builtin.stat:
+    path: "{{ time_sync_chronyd_path }}"
+  register: time_sync_chronyd_binary
+
+- name: Assert supported time synchronization backend
+  ansible.builtin.assert:
+    that:
+      - time_sync_backend in ['chrony', 'systemd_timesyncd']
+    fail_msg: >-
+      time_sync_backend must be chrony or systemd_timesyncd, not
+      '{{ time_sync_backend }}'.
+
 - name: Ensure time synchronization package is installed
   ansible.builtin.package:
     name: "{{ time_sync_package_name }}"
