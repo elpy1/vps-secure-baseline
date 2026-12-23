@@ -131,6 +131,17 @@
     - not sshd_password_authentication | bool
     - not sshd_skip_authorized_keys_check | bool
   block:
+    - name: Read the login user of the current session
+      ansible.builtin.command:
+        argv:
+          - id
+          - -un
+      become: false
+      register: sshd_session_user
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
     - name: Ensure SSH access preflight has users to check
       ansible.builtin.assert:
         that:

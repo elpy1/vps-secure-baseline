@@ -45,9 +45,15 @@ sshd_expected_effective_settings: >-
     ]
   }}
 sshd_skip_authorized_keys_check: false
+# The user of the running session is included because the inventory does not
+# have to name one: it can come from ssh_config or default to the local user.
 sshd_authorized_keys_check_users: >-
   {{
-    [ansible_user | default('', true), ansible_ssh_user | default('', true)]
+    [
+      ansible_user | default('', true),
+      ansible_ssh_user | default('', true),
+      sshd_session_user.stdout | default('', true) | trim,
+    ]
     | reject('equalto', '')
     | unique
     | list

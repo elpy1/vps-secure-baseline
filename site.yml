@@ -62,15 +62,37 @@
           Add that port to firewall_allowed_tcp_ports, or for the default SSH
           port on RHEL-family hosts allow the firewalld ssh service explicitly.
 
+    # SSH_CONNECTION ends with the port this login arrived on at the host.
+    # That is the port sshd and the firewall have to keep open, also when the
+    # controller reaches it through a forwarded port or an ssh_config entry.
+    # sudo drops the variable, so this runs as the login user.
+    - name: Read the SSH connection of the current session
+      ansible.builtin.command:
+        argv:
+          - printenv
+          - SSH_CONNECTION
+      become: false
+      register: sshd_session_connection
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
     - name: Resolve current SSH connection port
       ansible.builtin.set_fact:
         sshd_current_connection_port: >-
           {{
             (
               sshd_current_connection_port_override
-              | default(ansible_port | default(ansible_ssh_port | default(22)), true)
+              | default(
+                  sshd_session_port
+                  | default(ansible_port | default(ansible_ssh_port | default(22)), true),
+                  true
+                )
             ) | string
           }}
+      vars:
+        sshd_session_fields: "{{ (sshd_session_connection.stdout | default('')).split() }}"
+        sshd_session_port: "{{ sshd_session_fields[3] if sshd_session_fields | length == 4 else '' }}"
 
     - name: Build transitional firewall port set for SSH changes
       ansible.builtin.set_fact:
