@@ -174,7 +174,7 @@ ansible-lint site.yml playbook.yml roles/ tasks/ group_vars/ inventory/hosts.yml
 
 - The playbook runs with `become: true` by default, but it can also be used during bootstrap as `root` with `ansible_become: false`.
 - Installed distro packages are upgraded on every playbook run while `base_upgrade_installed_packages: true`, after the initial firewall/SSH safety steps and time synchronization checks but before the remaining baseline config is applied. Disable it if you need to manage package upgrades separately.
-- Debian-family automatic updates are explicitly limited to security origins. On Ubuntu, this can leave some security-related updates pending if they require new dependencies from the non-security release pocket.
+- Debian-family automatic updates are explicitly limited to security origins. On Ubuntu the release pocket is allowed as well, as in Ubuntu's own default: it does not change after the release, and security updates can need new dependencies from it. The `-updates` pocket stays excluded.
 - On both distro families, `automatic_updates_reboot: true` means automatic reboots only when the platform reports one is needed to complete applied updates. The default `false` means never reboot automatically.
 - On older Rocky Linux / AlmaLinux images, the initial package sync may erase obsolete legacy packages such as `network-scripts` so the host can move to the current package set cleanly.
 - On Rocky Linux / AlmaLinux hosts, the baseline ensures `NetworkManager` is installed and enabled before that initial package sync.
