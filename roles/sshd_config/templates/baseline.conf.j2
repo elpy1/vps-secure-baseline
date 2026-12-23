@@ -1,4 +1,6 @@
-Port {{ sshd_port }}
+{% for port in sshd_listen_ports %}
+Port {{ port }}
+{% endfor %}
 PasswordAuthentication {{ 'yes' if sshd_password_authentication | bool else 'no' }}
 KbdInteractiveAuthentication no
 PermitRootLogin {{ sshd_permit_root_login }}

@@ -164,14 +164,30 @@ ansible-lint site.yml playbook.yml roles/ tasks/ group_vars/ inventory/hosts.yml
 - On Rocky Linux / AlmaLinux hosts, the firewall role reconciles the selected firewalld zone more explicitly: it requires an explicit interface binding target, manages the zone target, removes stale ports/services from that zone, reloads firewalld to collapse runtime-only drift, and currently requires `firewall_default_outgoing_policy: allow`.
 - Time synchronization is managed explicitly and must report synchronized before the play continues. The baseline uses `chrony` on Rocky Linux / AlmaLinux hosts and `systemd-timesyncd` on Debian-family hosts.
 - The security sysctl drop-in disables source routing and ICMP redirects, enables IPv4 reverse-path filtering, restricts unprivileged `dmesg`, and enables Yama restricted ptrace where supported. On hosts with Yama enabled, attaching `strace` or `gdb` to an unrelated same-UID process may require `sudo`.
-- When changing `sshd_port`, the play asserts the final firewall policy permits that port, temporarily keeps the current Ansible SSH port open, reconnects Ansible on the new port, and only then removes the transitional port allowance.
-- The SSH role explicitly enables and starts the SSH service on supported distros. On Debian-family systemd hosts, it also disables `ssh.socket` and manages `ssh.service` directly so `sshd_port` changes are authoritative even on images that default to socket activation.
-- On SELinux-enabled Rocky Linux / AlmaLinux hosts, non-default SSH ports are added to the SELinux `ssh_port_t` policy, and only the last custom SSH SELinux port previously managed by this repo is removed again when `sshd_port` changes.
+- When changing `sshd_port`, the play asserts the final firewall policy permits that port, then keeps the current Ansible SSH port open in both the firewall and sshd until Ansible has logged in again on the new port. Only then does it remove the old sshd listener, the transitional firewall allowance, and any SELinux label it manages for the old port. See [SSH Port Changes](#ssh-port-changes).
+- The SSH role explicitly enables and starts the SSH service on supported distros. On Debian-family systemd hosts, it also disables `ssh.socket` and manages `ssh.service` directly so `sshd_port` changes are authoritative even on images that default to socket activation. sshd is restarted once at that point, because a reload cannot release the socket it inherited from `ssh.socket`; established sessions are not interrupted.
+- On SELinux-enabled Rocky Linux / AlmaLinux hosts, non-default SSH ports are added to the SELinux `ssh_port_t` policy, and only the last custom SSH SELinux port previously managed by this repo is removed again when `sshd_port` changes, after sshd has stopped listening on it.
 - SSH password auth is disabled by default, so ensure key-based access is working before applying it.
 - The SSH role refuses to disable password auth unless one of the checked users has a non-empty `authorized_keys` file. By default it checks `ansible_user`; override `sshd_authorized_keys_check_users` or set `sshd_skip_authorized_keys_check: true` if you rely on external SSH auth such as `AuthorizedKeysCommand` or SSH certificates.
 - On Rocky Linux / AlmaLinux hosts, EPEL is enabled by default because `fail2ban` is commonly sourced from it.
 
 ## SSH Port Changes
+
+A change of `sshd_port` is applied in two steps so that a mistake cannot lock
+you out:
+
+1. The firewall and sshd are opened on the new port while the port Ansible is
+   connected on stays open as well.
+2. Ansible logs in again on the new port. Only after that succeeds are the old
+   sshd listener and the old firewall allowance removed.
+
+If the new port cannot be reached, for example because a provider firewall or
+security group does not allow it yet, the play stops at step 2. Nothing has
+been removed at that point: the old port keeps working, and you can run the
+playbook again once the new port is reachable.
+
+After a successful change, set `ansible_port` for the host in your inventory
+to the new port. Later runs connect there directly.
 
 If the current controller-to-host SSH port is not already represented by
 `ansible_port`, set `sshd_current_connection_port_override` explicitly for the

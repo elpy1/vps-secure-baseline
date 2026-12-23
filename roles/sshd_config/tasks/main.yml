@@ -234,28 +234,6 @@
           Refused to keep the new sshd drop-in because validation failed.
           The previous drop-in has been restored.
 
-- name: Determine whether sshd runtime reload is required
-  ansible.builtin.set_fact:
-    sshd_runtime_reload_required: >-
-      {{
-        (sshd_dropin_result is defined and sshd_dropin_result.changed)
-        or (
-          (
-            (sshd_service_direct_result is defined and sshd_service_direct_result.changed)
-            or (sshd_socket_disable_result is defined and sshd_socket_disable_result.changed)
-            or (sshd_service_ensure_result is defined and sshd_service_ensure_result.changed)
-          )
-          and (
-            sshd_port | string
-            != (
-              sshd_current_connection_port
-              | default(ansible_port | default(ansible_ssh_port | default(22)))
-              | string
-            )
-          )
-        )
-      }}
-
 - name: Check whether sshd already listens on the configured port
   ansible.builtin.command:
     argv:
@@ -267,23 +245,26 @@
   changed_when: false
   check_mode: false
 
-# A reload cannot open a new port while sshd still holds the listening socket
-# it inherited from ssh.socket, and a run that died between writing the
+# A reload cannot move sshd to another port while it still holds the listening
+# socket it inherited from ssh.socket, and a run that died between writing the
 # drop-in and reloading leaves nothing to reload on the next run. Decide from
 # the real listener instead of from "the file changed this run".
-- name: Restart sshd when it is not listening on the configured port
+- name: Restart sshd when a reload cannot apply the configured ports
   ansible.builtin.systemd_service:
     name: "{{ sshd_service_name }}"
     state: restarted
-  when: sshd_listen_probe.stdout | trim | length == 0
+  register: sshd_restart_result
+  when: >-
+    sshd_listen_probe.stdout | trim | length == 0
+    or sshd_socket_disable_result is changed
 
 - name: Reload sshd
   ansible.builtin.systemd_service:
     name: "{{ sshd_service_name }}"
     state: reloaded
   when:
-    - sshd_listen_probe.stdout | trim | length > 0
-    - sshd_runtime_reload_required | bool
+    - sshd_restart_result is skipped
+    - sshd_dropin_result is changed
 
 - name: Wait for sshd to listen on the configured port
   ansible.builtin.wait_for:
@@ -304,7 +285,7 @@
     - sshd_manage_selinux_port | bool
     - sshd_selinux_previous_managed_port | default('', true) | length > 0
     - sshd_selinux_previous_managed_port != '22'
-    - sshd_selinux_previous_managed_port != (sshd_port | string)
+    - sshd_selinux_previous_managed_port not in sshd_listen_ports
 
 - name: Record the managed SELinux SSH port
   ansible.builtin.copy:
@@ -316,6 +297,7 @@
   when:
     - sshd_manage_selinux_port | bool
     - sshd_port | int != 22
+    - not sshd_selinux_cleanup_deferred | bool
 
 - name: Remove the managed SELinux SSH port marker on the default port
   ansible.builtin.file:
@@ -324,3 +306,4 @@
   when:
     - sshd_manage_selinux_port | bool
     - sshd_port | int == 22
+    - not sshd_selinux_cleanup_deferred | bool

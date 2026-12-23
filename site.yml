@@ -65,12 +65,24 @@
       vars:
         firewall_effective_tcp_ports: "{{ firewall_transition_tcp_ports }}"
 
+    # While the controller is still connected on another port, sshd keeps that
+    # port open as well. It is only released after a fresh login on sshd_port.
     - name: Apply sshd configuration role
       ansible.builtin.include_role:
         name: sshd_config
+      vars:
+        sshd_transition_ports: >-
+          {{ [sshd_current_connection_port] if sshd_reconnect_required | bool else [] }}
 
     - name: Switch Ansible to the configured SSH port
       ansible.builtin.include_tasks: tasks/reconnect_ssh.yml
+      when: sshd_reconnect_required | bool
+
+    - name: Release the previous SSH port after reconnecting
+      ansible.builtin.include_role:
+        name: sshd_config
+      vars:
+        sshd_transition_ports: []
       when: sshd_reconnect_required | bool
 
     - name: Apply final firewall state after SSH changes

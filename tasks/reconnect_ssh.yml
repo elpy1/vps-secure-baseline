@@ -1,13 +1,26 @@
-- name: Update Ansible SSH connection variables
-  ansible.builtin.set_fact:
-    ansible_port: "{{ sshd_port | string }}"
-    ansible_ssh_port: "{{ sshd_port | string }}"
+- name: Reconnect on the configured SSH port
+  block:
+    - name: Update Ansible SSH connection variables
+      ansible.builtin.set_fact:
+        ansible_port: "{{ sshd_port | string }}"
+        ansible_ssh_port: "{{ sshd_port | string }}"
 
-- name: Reset Ansible SSH connection
-  ansible.builtin.meta: reset_connection
+    - name: Reset Ansible SSH connection
+      ansible.builtin.meta: reset_connection
 
-- name: Wait for Ansible to reconnect on the configured SSH port
-  ansible.builtin.wait_for_connection:
-    timeout: 60
-    connect_timeout: 5
-    sleep: 2
+    - name: Wait for Ansible to reconnect on the configured SSH port
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+        connect_timeout: 5
+        sleep: 2
+
+  rescue:
+    - name: Stop because the new SSH port cannot be reached
+      ansible.builtin.fail:
+        msg: >-
+          Could not log in on the new SSH port {{ sshd_port }} (see the error
+          above). Nothing has been taken away: sshd still listens on port
+          {{ sshd_current_connection_port }} as well, and the host firewall
+          still allows it. Fix the cause, for example a provider firewall or
+          security group that does not allow port {{ sshd_port }} yet, then
+          run the playbook again.
