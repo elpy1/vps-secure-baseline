@@ -32,10 +32,10 @@ firewall_firewalld_target_map:
   reject: '%%REJECT%%'
 firewall_firewalld_zone_target: "{{ firewall_firewalld_target_map[firewall_default_incoming_policy] }}"
 firewall_ufw_manage_ipv6: true
-firewall_ufw_ipv6: >-
-  {{
-    ansible_facts.get('default_ipv6', {}).get('interface', '') | length > 0
-  }}
+# With IPV6=no, ufw drops all IPv6 traffic, outgoing included, so IPv6 that is
+# added later (by the provider, WireGuard, Tailscale) would not work. ufw
+# leaves IPv6 alone by itself on kernels that do not have it.
+firewall_ufw_ipv6: true
 firewall_ufw_state_marker_path: /etc/ufw/.baseline-state.sha256
 # "ufw show added" lines that open ports to everyone: allow or limit, then a
 # port, port range or port list, an optional protocol and an optional comment.

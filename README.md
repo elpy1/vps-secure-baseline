@@ -106,9 +106,10 @@ something newer.
    firewall stays up. Other rules you added by hand (source-restricted rules,
    application profiles, deny rules) are left alone. This is intentionally
    bootstrap-oriented: runs where the declared state is unchanged do not
-   scrub manual UFW additions at all. By default it also manages
-   `/etc/default/ufw` `IPV6=` explicitly based on detected default IPv6
-   connectivity; override `firewall_ufw_ipv6` if needed. It currently
+   scrub manual UFW additions at all. It also sets `IPV6=yes` in
+   `/etc/default/ufw`, so the same rules apply to IPv6. With
+   `firewall_ufw_ipv6: false` UFW drops all IPv6 traffic, outgoing included,
+   which also breaks IPv6 that is added to the host later. It currently
    requires `firewall_default_outgoing_policy: allow`, because the baseline
    does not manage explicit outbound allow rules. UFW itself reloads when a
    default policy or the IPv6 setting changes, which opens the firewall for
