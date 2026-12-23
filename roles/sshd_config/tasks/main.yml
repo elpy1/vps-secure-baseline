@@ -256,11 +256,33 @@
         )
       }}
 
+- name: Check whether sshd already listens on the configured port
+  ansible.builtin.command:
+    argv:
+      - ss
+      - -H
+      - -ltn
+      - "sport = :{{ sshd_port | int }}"
+  register: sshd_listen_probe
+  changed_when: false
+  check_mode: false
+
+# A reload cannot open a new port while sshd still holds the listening socket
+# it inherited from ssh.socket, and a run that died between writing the
+# drop-in and reloading leaves nothing to reload on the next run. Decide from
+# the real listener instead of from "the file changed this run".
+- name: Restart sshd when it is not listening on the configured port
+  ansible.builtin.systemd_service:
+    name: "{{ sshd_service_name }}"
+    state: restarted
+  when: sshd_listen_probe.stdout | trim | length == 0
+
 - name: Reload sshd
   ansible.builtin.systemd_service:
     name: "{{ sshd_service_name }}"
     state: reloaded
   when:
+    - sshd_listen_probe.stdout | trim | length > 0
     - sshd_runtime_reload_required | bool
 
 - name: Wait for sshd to listen on the configured port
@@ -269,8 +291,6 @@
     port: "{{ sshd_port | int }}"
     state: started
     timeout: 30
-  when:
-    - sshd_runtime_reload_required | bool
 
 - name: Remove stale managed SSH SELinux custom ports
   community.general.seport:

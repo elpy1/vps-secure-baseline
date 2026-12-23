@@ -71,9 +71,7 @@
 
     - name: Switch Ansible to the configured SSH port
       ansible.builtin.include_tasks: tasks/reconnect_ssh.yml
-      when:
-        - sshd_runtime_reload_required | default(false) | bool
-        - sshd_reconnect_required | bool
+      when: sshd_reconnect_required | bool
 
     - name: Apply final firewall state after SSH changes
       ansible.builtin.include_role:
