@@ -30,6 +30,20 @@ sshd_selinux_cleanup_deferred: >-
     (sshd_selinux_previous_managed_port | default('', true))
     in (sshd_transition_ports | map('string') | list)
   }}
+# What "sshd -T" prints while the baseline drop-in is in effect.
+sshd_verify_effective_settings: true
+sshd_expected_effective_settings: >-
+  {{
+    (sshd_listen_ports | map('regex_replace', '^', 'port ') | list)
+    + [
+      'passwordauthentication ' ~ ('yes' if sshd_password_authentication | bool else 'no'),
+      'kbdinteractiveauthentication no',
+      'permitrootlogin ' ~ (sshd_permit_root_login_value | replace('without-password', 'prohibit-password')),
+      'usedns no',
+      'allowtcpforwarding ' ~ ('yes' if sshd_allow_tcp_forwarding | bool else 'no'),
+      'x11forwarding ' ~ ('yes' if sshd_x11_forwarding | bool else 'no'),
+    ]
+  }}
 sshd_skip_authorized_keys_check: false
 sshd_authorized_keys_check_users: >-
   {{

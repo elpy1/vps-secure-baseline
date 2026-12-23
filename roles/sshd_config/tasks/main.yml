@@ -301,6 +301,42 @@
     state: started
     timeout: 30
 
+- name: Read the effective sshd configuration
+  ansible.builtin.command: "{{ sshd_binary_path }} -T"
+  register: sshd_effective_config
+  changed_when: false
+  check_mode: false
+  when: sshd_verify_effective_settings | bool
+
+# sshd keeps the first value it reads for an option. A file that is read
+# before the baseline drop-in, or a main configuration file that does not
+# include the drop-in directory, would otherwise go unnoticed.
+- name: Assert sshd uses the baseline settings
+  ansible.builtin.assert:
+    that:
+      - sshd_settings_not_in_effect | length == 0
+    fail_msg: >-
+      sshd is not using these baseline settings:
+      {{ sshd_settings_not_in_effect | join(', ') }}.
+      sshd keeps the first value it reads for an option, so another file sets
+      them before {{ sshd_config_path }} is read, or /etc/ssh/sshd_config does
+      not include {{ sshd_config_path | dirname }}. Compare "sshd -T" with
+      those files, or set sshd_verify_effective_settings: false if the
+      difference is intended.
+  vars:
+    # Older OpenSSH versions print prohibit-password under its former name,
+    # without-password.
+    sshd_effective_settings: >-
+      {{
+        sshd_effective_config.stdout_lines
+        | map('regex_replace', '^permitrootlogin without-password$', 'permitrootlogin prohibit-password')
+        | list
+      }}
+    sshd_settings_not_in_effect: "{{ sshd_expected_effective_settings | difference(sshd_effective_settings) }}"
+  when:
+    - sshd_verify_effective_settings | bool
+    - not (ansible_check_mode and sshd_dropin_result is changed)
+
 # The backup only exists so a rejected drop-in can be rolled back. Once sshd
 # runs with the new one, it would just pile up next to it.
 - name: Remove the backup of the replaced sshd drop-in
