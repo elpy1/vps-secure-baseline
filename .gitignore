@@ -1,5 +1,7 @@
 # Local inventory overrides
 inventory/hosts.local.yml
+inventory/group_vars/
+inventory/host_vars/
 
 # Ansible runtime artifacts
 .ansible/

@@ -35,6 +35,8 @@ established host if you have not reviewed and adapted the variables first.
 - `site.yml`: main playbook
 - `inventory/hosts.yml`: tracked example inventory
 - `inventory/hosts.local.yml`: optional local inventory override, ignored by git
+- `inventory/group_vars/`, `inventory/host_vars/`: optional local variable
+  overrides, ignored by git
 - `group_vars/all.yml`: baseline tunables
 - `roles/`: distro-aware roles
 
@@ -91,6 +93,13 @@ something newer.
    ```
 
 3. Adjust any defaults in `group_vars/all.yml`.
+
+   To give some hosts a different value, set the variable on the host in the
+   inventory, in `inventory/host_vars/<host>.yml`, in
+   `inventory/group_vars/vps.yml`, or with `-e` on the command line.
+   Variables under a group's `vars:` inside the inventory file, and in
+   `inventory/group_vars/all.yml`, have no effect: Ansible ranks this
+   repository's `group_vars/all.yml` above them.
 
    By default the firewall only opens the configured SSH port. Add any
    application ports you need to `firewall_allowed_tcp_ports` or
