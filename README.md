@@ -178,6 +178,12 @@ something newer.
    package is not installed yet stops after reporting that it would install
    it, and the SSH port is not switched.
 
+   At the end of a run the playbook reports when the distro flags that the
+   host needs a reboot to finish the applied updates, for example for a new
+   kernel (`/run/reboot-required` on Debian-family hosts,
+   `dnf needs-restarting` on Rocky Linux / AlmaLinux). Set
+   `baseline_reboot_when_required: true` to have it reboot the host then.
+
 ## Development
 
 To run the same checks locally that GitHub Actions runs:

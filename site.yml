@@ -152,3 +152,7 @@
     - name: Apply automatic updates role
       ansible.builtin.include_role:
         name: automatic_updates
+
+  post_tasks:
+    - name: Check whether the host needs a reboot
+      ansible.builtin.include_tasks: tasks/pending_reboot.yml

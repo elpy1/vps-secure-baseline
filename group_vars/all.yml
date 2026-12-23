@@ -1,5 +1,8 @@
 ---
 baseline_hostname: null
+# The playbook reports when the host needs a reboot to finish applied updates.
+# Set this to true to let it reboot the host at the end of the run instead.
+baseline_reboot_when_required: false
 
 base_manage_package_repos: true
 base_redhat_enable_epel: true

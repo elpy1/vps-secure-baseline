@@ -1,0 +1,49 @@
+---
+# Upgraded packages such as a new kernel only take effect after a reboot.
+- name: Check for a pending reboot on Debian-family hosts
+  ansible.builtin.stat:
+    path: /run/reboot-required
+  register: baseline_reboot_required_file
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Check for a pending reboot on RedHat-family hosts
+  ansible.builtin.command:
+    argv:
+      - dnf
+      - needs-restarting
+      - --reboothint
+  environment:
+    LC_ALL: C
+  register: baseline_needs_restarting
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Record whether a reboot is pending
+  ansible.builtin.set_fact:
+    baseline_reboot_pending: >-
+      {{
+        (baseline_reboot_required_file.stat | default({})).exists | default(false)
+        or (
+          baseline_needs_restarting.rc | default(0) == 1
+          and 'Reboot is required' in (baseline_needs_restarting.stdout | default(''))
+        )
+      }}
+
+- name: Reboot to finish the applied updates
+  ansible.builtin.reboot:
+    msg: Reboot by the VPS baseline playbook to finish applied updates
+  when:
+    - baseline_reboot_pending | bool
+    - baseline_reboot_when_required | default(false) | bool
+
+- name: Report a pending reboot
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} needs a reboot to finish the applied updates.
+      Reboot it when convenient, or set baseline_reboot_when_required: true
+      to let the playbook do it.
+  when:
+    - baseline_reboot_pending | bool
+    - not baseline_reboot_when_required | default(false) | bool
