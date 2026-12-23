@@ -79,9 +79,12 @@
         sshd_transition_ports: >-
           {{ [sshd_current_connection_port] if sshd_reconnect_required | bool else [] }}
 
+    # A dry run changes nothing, so there is no new port to log in on.
     - name: Switch Ansible to the configured SSH port
       ansible.builtin.include_tasks: tasks/reconnect_ssh.yml
-      when: sshd_reconnect_required | bool
+      when:
+        - sshd_reconnect_required | bool
+        - not ansible_check_mode
 
     - name: Release the previous SSH port after reconnecting
       ansible.builtin.include_role:

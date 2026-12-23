@@ -23,6 +23,7 @@
 - name: Validate existing sshd installation and config
   ansible.builtin.command: "{{ sshd_binary_path }} -t"
   changed_when: false
+  check_mode: false
 
 - name: Check whether Debian-family SSH socket activation unit exists
   ansible.builtin.command:
@@ -35,6 +36,7 @@
   register: sshd_socket_unit_state
   changed_when: false
   failed_when: false
+  check_mode: false
   when:
     - ansible_facts['os_family'] == 'Debian'
     - ansible_facts['service_mgr'] == 'systemd'
@@ -105,6 +107,7 @@
   ansible.builtin.package:
     name: "{{ sshd_selinux_packages }}"
     state: present
+  register: sshd_selinux_packages_result
   when:
     - sshd_manage_selinux_port | bool
     - >-
@@ -121,6 +124,7 @@
   when:
     - sshd_manage_selinux_port | bool
     - sshd_port | int != 22
+    - not (ansible_check_mode and sshd_selinux_packages_result is changed)
 
 - name: Refuse to disable SSH passwords without file-backed keys
   when:
@@ -143,6 +147,7 @@
       register: sshd_authorized_keys_passwd
       changed_when: false
       failed_when: false
+      check_mode: false
 
     - name: Refuse to continue when a checked SSH user does not exist
       ansible.builtin.assert:
@@ -317,6 +322,7 @@
     - sshd_selinux_previous_managed_port | default('', true) | length > 0
     - sshd_selinux_previous_managed_port != '22'
     - sshd_selinux_previous_managed_port not in sshd_listen_ports
+    - not (ansible_check_mode and sshd_selinux_packages_result is changed)
 
 - name: Record the managed SELinux SSH port
   ansible.builtin.copy:

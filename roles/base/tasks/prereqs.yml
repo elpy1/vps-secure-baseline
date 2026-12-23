@@ -4,10 +4,13 @@
     name: "{{ base_hostname }}"
   when: base_hostname | default('', true) | length > 0
 
+# Also done in check mode: without current package lists, a dry run cannot
+# tell which packages would be installed.
 - name: Refresh apt cache
   ansible.builtin.apt:
     update_cache: true
     cache_valid_time: 3600
+  check_mode: false
   when: ansible_facts['os_family'] == 'Debian'
 
 - name: Ensure NetworkManager is installed on RedHat-family hosts

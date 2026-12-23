@@ -28,12 +28,26 @@
   ansible.builtin.package:
     name: firewalld
     state: present
+  register: firewall_firewalld_package
+
+- name: End the dry run of this role here because firewalld is not installed yet
+  ansible.builtin.meta: end_role
+  when:
+    - ansible_check_mode
+    - firewall_firewalld_package is changed
 
 - name: Enable and start firewalld
   ansible.builtin.systemd_service:
     name: firewalld
     enabled: true
     state: started
+  register: firewall_firewalld_service
+
+- name: End the dry run of this role here because firewalld is not running yet
+  ansible.builtin.meta: end_role
+  when:
+    - ansible_check_mode
+    - firewall_firewalld_service is changed
 
 - name: Ensure firewalld zone exists
   ansible.posix.firewalld:
@@ -107,6 +121,7 @@
       - --list-ports
   register: firewall_firewalld_configured_ports
   changed_when: false
+  check_mode: false
 
 - name: Read configured firewalld services
   ansible.builtin.command:
@@ -117,6 +132,7 @@
       - --list-services
   register: firewall_firewalld_configured_services
   changed_when: false
+  check_mode: false
 
 - name: Compute desired firewalld ports
   ansible.builtin.set_fact:

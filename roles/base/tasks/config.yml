@@ -3,6 +3,7 @@
   ansible.builtin.dnf:
     name: epel-release
     state: present
+  register: base_epel_result
   when:
     - ansible_facts['os_family'] == 'RedHat'
     - base_manage_package_repos | bool
@@ -23,6 +24,7 @@
     allowerasing: true
   when: ansible_facts['os_family'] == 'RedHat'
 
+# A dry run cannot install from EPEL before it has really been enabled.
 - name: Install baseline packages from EPEL on RedHat-family hosts
   ansible.builtin.dnf:
     name: "{{ base_packages_from_epel }}"
@@ -31,6 +33,7 @@
     - ansible_facts['os_family'] == 'RedHat'
     - base_redhat_enable_epel | bool
     - base_packages_from_epel | length > 0
+    - not (ansible_check_mode and base_epel_result is changed)
 
 - name: Install sysctl tuning drop-in
   ansible.builtin.template:

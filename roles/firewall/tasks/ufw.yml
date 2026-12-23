@@ -21,6 +21,13 @@
   ansible.builtin.package:
     name: ufw
     state: present
+  register: firewall_ufw_package
+
+- name: End the dry run of this role here because ufw is not installed yet
+  ansible.builtin.meta: end_role
+  when:
+    - ansible_check_mode
+    - firewall_ufw_package is changed
 
 - name: Read ufw status
   ansible.builtin.command:

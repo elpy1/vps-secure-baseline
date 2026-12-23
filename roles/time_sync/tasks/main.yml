@@ -16,6 +16,13 @@
   ansible.builtin.package:
     name: "{{ time_sync_package_name }}"
     state: present
+  register: time_sync_package_result
+
+- name: End the dry run of this role here because the time daemon is not installed yet
+  ansible.builtin.meta: end_role
+  when:
+    - ansible_check_mode
+    - time_sync_package_result is changed
 
 - name: Ensure time synchronization service is enabled and running
   ansible.builtin.systemd_service:
@@ -33,6 +40,7 @@
   register: time_sync_status
   changed_when: false
   failed_when: false
+  check_mode: false
   retries: "{{ time_sync_wait_retries }}"
   delay: "{{ time_sync_wait_delay }}"
   until: time_sync_status.stdout | trim == 'yes'

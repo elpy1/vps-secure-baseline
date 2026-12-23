@@ -160,6 +160,12 @@ something newer.
    ansible-playbook site.yml -l my-vps
    ```
 
+   To preview a run without changing the host, add `--check --diff`. The
+   only thing a preview still does is refresh the apt package lists. On a
+   host that has not been baselined yet the preview is partial: a role whose
+   package is not installed yet stops after reporting that it would install
+   it, and the SSH port is not switched.
+
 ## Development
 
 To run the same checks locally that GitHub Actions runs:

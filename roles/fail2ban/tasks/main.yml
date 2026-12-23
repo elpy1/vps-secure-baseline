@@ -1,8 +1,23 @@
 ---
+# On Rocky Linux / AlmaLinux the package comes from EPEL, which a dry run
+# cannot use before it has really been enabled.
+- name: End the dry run of this role here because EPEL is not enabled yet
+  ansible.builtin.meta: end_role
+  when:
+    - ansible_check_mode
+    - base_epel_result | default({}) is changed
+
 - name: Install fail2ban
   ansible.builtin.package:
     name: fail2ban
     state: present
+  register: fail2ban_package
+
+- name: End the dry run of this role here because fail2ban is not installed yet
+  ansible.builtin.meta: end_role
+  when:
+    - ansible_check_mode
+    - fail2ban_package is changed
 
 - name: Ensure fail2ban jail.d exists
   ansible.builtin.file:
