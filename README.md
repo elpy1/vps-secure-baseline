@@ -7,6 +7,10 @@ A deliberately defensive Ansible baseline for new VPS hosts with sane hardening 
 - Debian 12+
 - Ubuntu 22.04+
 
+It has been tested on Rocky Linux 9, AlmaLinux 9, Debian 12 and 13, and
+Ubuntu 22.04, 24.04 and 26.04. Newer releases pass the version check but
+have not been tested.
+
 The playbook applies a small, distro-aware baseline:
 
 - baseline admin packages
@@ -215,6 +219,9 @@ ansible-lint site.yml playbook.yml roles/ tasks/ group_vars/ inventory/hosts.yml
 - `sshd_permit_root_login` accepts `yes`, `no`, `prohibit-password` and `forced-commands-only`. An unquoted `yes` or `no`, which YAML reads as a boolean, is accepted too.
 - On Rocky Linux / AlmaLinux hosts, EPEL is enabled by default because `fail2ban` is commonly sourced from it. With `base_redhat_enable_epel: false` the packages in `base_packages_from_epel` (`htop`, `ncdu`) are skipped on those hosts, and `fail2ban` has to come from a repository you provide.
 - On Rocky Linux / AlmaLinux images that ship cut-down package variants such as `curl-minimal`, installing the baseline packages replaces them with the full package.
+- The host firewall does not limit ports that Docker publishes. Docker routes traffic for published container ports around the UFW and firewalld rules this baseline manages, so a port published with `-p 8080:80` is reachable from outside although it is not in `firewall_allowed_tcp_ports`. Publish such a port on `127.0.0.1` only (`-p 127.0.0.1:8080:80`) when it should not be reachable from outside, or see Docker's documentation on packet filtering and firewalls.
+- With the default `deny` policy, Rocky Linux / AlmaLinux hosts do not answer ping, while Debian-family hosts do, because UFW's stock rules accept ICMP echo requests.
+- `/etc/profile.d/history.sh` enables history timestamps and a larger history for interactive bash login shells. On Debian and Ubuntu the stock `~/.bashrc` sets `HISTSIZE`, `HISTFILESIZE` and `HISTCONTROL` again afterwards, so for users with that file only the timestamps take effect.
 
 ## SSH Port Changes
 
