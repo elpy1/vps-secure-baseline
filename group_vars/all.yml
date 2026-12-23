@@ -11,11 +11,9 @@ base_packages_common:
   - ca-certificates
   - curl
   - git
-  - htop
   - jq
   - logrotate
   - lsof
-  - ncdu
   - openssl
   - psmisc
   - python3
@@ -27,6 +25,12 @@ base_packages_common:
   - tree
   - unzip
   - wget
+
+# Rocky Linux / AlmaLinux only carry these in EPEL. They are installed on every
+# distro, except on those hosts when base_redhat_enable_epel is false.
+base_packages_from_epel:
+  - htop
+  - ncdu
 
 base_packages_family_overrides:
   RedHat:

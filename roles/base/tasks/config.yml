@@ -23,6 +23,15 @@
     allowerasing: true
   when: ansible_facts['os_family'] == 'RedHat'
 
+- name: Install baseline packages from EPEL on RedHat-family hosts
+  ansible.builtin.dnf:
+    name: "{{ base_packages_from_epel }}"
+    state: present
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - base_redhat_enable_epel | bool
+    - base_packages_from_epel | length > 0
+
 - name: Install sysctl tuning drop-in
   ansible.builtin.template:
     dest: /etc/sysctl.d/60-tuning.conf
