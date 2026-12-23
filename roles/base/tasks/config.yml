@@ -12,6 +12,16 @@
   ansible.builtin.package:
     name: "{{ base_packages }}"
     state: present
+  when: ansible_facts['os_family'] != 'RedHat'
+
+# Minimal images ship cut-down variants such as curl-minimal, which conflict
+# with the full package. allowerasing lets dnf replace them.
+- name: Install baseline packages on RedHat-family hosts
+  ansible.builtin.dnf:
+    name: "{{ base_packages }}"
+    state: present
+    allowerasing: true
+  when: ansible_facts['os_family'] == 'RedHat'
 
 - name: Install sysctl tuning drop-in
   ansible.builtin.template:

@@ -189,6 +189,7 @@ ansible-lint site.yml playbook.yml roles/ tasks/ group_vars/ inventory/hosts.yml
 - The SSH role refuses to disable password auth unless one of the checked users has a non-empty `authorized_keys` file. By default it checks `ansible_user`; override `sshd_authorized_keys_check_users` or set `sshd_skip_authorized_keys_check: true` if you rely on external SSH auth such as `AuthorizedKeysCommand` or SSH certificates.
 - `sshd_permit_root_login` accepts `yes`, `no`, `prohibit-password` and `forced-commands-only`. An unquoted `yes` or `no`, which YAML reads as a boolean, is accepted too.
 - On Rocky Linux / AlmaLinux hosts, EPEL is enabled by default because `fail2ban` is commonly sourced from it.
+- On Rocky Linux / AlmaLinux images that ship cut-down package variants such as `curl-minimal`, installing the baseline packages replaces them with the full package.
 
 ## SSH Port Changes
 
