@@ -25,13 +25,14 @@
   changed_when: false
   check_mode: false
 
-- name: Check whether Debian-family SSH socket activation unit exists
+- name: Read the state of Debian-family SSH socket activation
   ansible.builtin.command:
     argv:
       - systemctl
       - show
       - --property=LoadState
-      - --value
+      - --property=ActiveState
+      - --property=UnitFileState
       - "{{ sshd_socket_unit_name }}"
   register: sshd_socket_unit_state
   changed_when: false
@@ -41,38 +42,56 @@
     - ansible_facts['os_family'] == 'Debian'
     - ansible_facts['service_mgr'] == 'systemd'
 
-- name: Ensure Debian-family SSH service is enabled and started directly
-  ansible.builtin.systemd_service:
-    name: "{{ sshd_service_name }}"
-    enabled: true
-    state: started
-  register: sshd_service_direct_result
+# Ubuntu starts sshd through ssh.socket. The baseline runs it as a plain
+# service, so that the ports come from the sshd configuration alone. Done as
+# separate steps, the switch can end with an sshd that refuses every new
+# login (the script explains how). It is therefore one command on the host,
+# which stops sshd for a moment, and a unit of its own, so that it finishes
+# even when this connection is lost.
+- name: Hand sshd over from socket activation to the service
   when:
     - ansible_facts['os_family'] == 'Debian'
     - ansible_facts['service_mgr'] == 'systemd'
-    - sshd_socket_unit_state is defined
-    - sshd_socket_unit_state.rc == 0
-    - sshd_socket_unit_state.stdout | trim != 'not-found'
+    - sshd_socket_unit_state.rc | default(1) == 0
+    - "'LoadState=loaded' in sshd_socket_unit_state.stdout_lines"
+    - >-
+      'ActiveState=active' in sshd_socket_unit_state.stdout_lines
+      or 'UnitFileState=enabled' in sshd_socket_unit_state.stdout_lines
+  block:
+    - name: Hand sshd over from socket activation to the service
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - --quiet
+          - --wait
+          - --collect
+          - "--unit={{ sshd_socket_handover_unit_name }}"
+          - --description=Hand sshd over from socket activation to the service
+          - /bin/sh
+          - -c
+          - "{{ lookup('ansible.builtin.file', 'sshd-socket-handover.sh') }}"
+          - sh
+          - "{{ sshd_service_name }}.service"
+          - "{{ sshd_socket_unit_name }}"
+      changed_when: true
 
-- name: Disable Debian-family SSH socket activation when present
-  ansible.builtin.systemd_service:
-    name: "{{ sshd_socket_unit_name }}"
-    enabled: false
-    state: stopped
-  register: sshd_socket_disable_result
-  when:
-    - ansible_facts['os_family'] == 'Debian'
-    - ansible_facts['service_mgr'] == 'systemd'
-    - sshd_socket_unit_state is defined
-    - sshd_socket_unit_state.rc == 0
-    - sshd_socket_unit_state.stdout | trim != 'not-found'
+  rescue:
+    - name: Stop because sshd could not be handed over
+      ansible.builtin.fail:
+        msg: >-
+          Could not switch sshd from {{ sshd_socket_unit_name }} to
+          {{ sshd_service_name }}.service. When the service does not start,
+          the switch puts socket activation back, so new logins should still
+          work, but check that before you close an open session. On the
+          host, "journalctl -u {{ sshd_socket_handover_unit_name }}" and
+          "systemctl status {{ sshd_socket_unit_name }}
+          {{ sshd_service_name }}.service" show what happened.
 
 - name: Ensure SSH service is enabled and started
   ansible.builtin.systemd_service:
     name: "{{ sshd_service_name }}"
     enabled: true
     state: started
-  register: sshd_service_ensure_result
   when: ansible_facts['service_mgr'] == 'systemd'
 
 - name: Check for a managed SELinux SSH port marker
@@ -284,18 +303,16 @@
   changed_when: false
   check_mode: false
 
-# A reload cannot move sshd to another port while it still holds the listening
-# socket it inherited from ssh.socket, and a run that died between writing the
-# drop-in and reloading leaves nothing to reload on the next run. Decide from
-# the real listener instead of from "the file changed this run".
+# A run that died between writing the drop-in and reloading sshd leaves
+# nothing to reload on the next run, and an sshd that still holds a listening
+# socket it inherited from ssh.socket ignores a new port on a reload. Decide
+# from the real listener instead of from "the file changed this run".
 - name: Restart sshd when a reload cannot apply the configured ports
   ansible.builtin.systemd_service:
     name: "{{ sshd_service_name }}"
     state: restarted
   register: sshd_restart_result
-  when: >-
-    sshd_listen_probe.stdout | trim | length == 0
-    or sshd_socket_disable_result is changed
+  when: sshd_listen_probe.stdout | trim | length == 0
 
 - name: Reload sshd
   ansible.builtin.systemd_service:

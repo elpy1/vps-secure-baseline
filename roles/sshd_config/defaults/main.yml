@@ -3,6 +3,8 @@ sshd_binary_path: /usr/sbin/sshd
 sshd_config_path: /etc/ssh/sshd_config.d/00-baseline.conf
 sshd_service_name: "{{ 'sshd' if ansible_facts['os_family'] == 'RedHat' else 'ssh' }}"
 sshd_socket_unit_name: ssh.socket
+# The transient unit that switches sshd from socket activation to the service.
+sshd_socket_handover_unit_name: baseline-sshd-handover
 # Ports sshd keeps open in addition to sshd_port. site.yml sets this to the
 # port the controller is still connected on while it moves to a new sshd_port.
 sshd_transition_ports: []
