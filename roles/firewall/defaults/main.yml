@@ -37,3 +37,6 @@ firewall_ufw_ipv6: >-
     ansible_facts.get('default_ipv6', {}).get('interface', '') | length > 0
   }}
 firewall_ufw_state_marker_path: /etc/ufw/.baseline-state.sha256
+# "ufw show added" lines that open ports to everyone: allow or limit, then a
+# port, port range or port list, an optional protocol and an optional comment.
+firewall_ufw_port_rule_pattern: '^ufw (allow|limit) [0-9][0-9:,]*(/(tcp|udp))?( comment .*)?$'

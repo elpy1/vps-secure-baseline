@@ -97,17 +97,23 @@ something newer.
    `firewall_allowed_services` for named firewalld services (e.g. HTTPS).
    On Debian-family hosts, `firewall_allowed_services` is not supported.
 
-   On Debian-family hosts, the UFW backend rebuilds the managed ruleset
-   when the declared policies, allowed port lists, or managed IPv6 setting
-   change so removed declared ports are converged too. This is intentionally
+   On Debian-family hosts, the UFW backend converges the ruleset when the
+   declared policies, allowed port lists, or managed IPv6 setting change, so
+   removed declared ports are closed again. On a host where UFW is not active
+   yet, it starts from `ufw reset`. Once UFW is active it is never reset or
+   switched off: the declared ports are added, and plain `allow` / `limit`
+   port rules for ports that are no longer declared are removed, while the
+   firewall stays up. Other rules you added by hand (source-restricted rules,
+   application profiles, deny rules) are left alone. This is intentionally
    bootstrap-oriented: runs where the declared state is unchanged do not
-   currently scrub unrelated manual UFW additions. By default it also manages
+   scrub manual UFW additions at all. By default it also manages
    `/etc/default/ufw` `IPV6=` explicitly based on detected default IPv6
    connectivity; override `firewall_ufw_ipv6` if needed. It currently
    requires `firewall_default_outgoing_policy: allow`, because the baseline
-   does not manage explicit outbound allow rules. When the managed UFW
-   ruleset changes, the rebuild path uses `ufw reset` and then reapplies the
-   desired rules.
+   does not manage explicit outbound allow rules. UFW itself reloads when a
+   default policy or the IPv6 setting changes, which opens the firewall for
+   about a second; the baseline only touches those two settings when they
+   differ from what is in effect.
 
    The baseline keeps `zram` enabled with a moderate `base_swappiness`
    for small web/app VPS instances. For DB-heavy hosts, consider

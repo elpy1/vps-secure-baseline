@@ -22,6 +22,19 @@
     name: ufw
     state: present
 
+- name: Read ufw status
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - status
+      - verbose
+  environment:
+    LC_ALL: C
+  register: firewall_ufw_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
 - name: Ensure ufw IPv6 handling is explicit
   ansible.builtin.lineinfile:
     path: /etc/default/ufw
@@ -33,6 +46,19 @@
     mode: "0644"
   register: firewall_ufw_ipv6_setting
   when: firewall_ufw_manage_ipv6 | bool
+
+# A running ufw only picks up the IPv6 setting on reload. Until then
+# "ufw status" fails, which also breaks the ufw module, so reload straight
+# away, and also when an earlier run stopped before it got this far.
+- name: Reload ufw to apply the IPv6 setting
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - reload
+  changed_when: true
+  when:
+    - firewall_ufw_ipv6_setting is changed or firewall_ufw_status.rc != 0
+    - "'Status: inactive' not in firewall_ufw_status.stdout"
 
 - name: Build desired ufw ruleset
   ansible.builtin.set_fact:
@@ -73,24 +99,34 @@
           firewall_ufw_state_marker_content.content | b64decode | trim
           != firewall_ufw_desired_state_hash
         )
+        or firewall_ufw_ipv6_setting is changed
       }}
 
-- name: Rebuild ufw before applying the desired ruleset
+# "ufw reset" switches the firewall off. That is harmless while it is off
+# anyway, which is the case on a fresh host. An active firewall is never
+# reset: it is converged in place below, so the host is not left open if the
+# run stops halfway.
+- name: Reset ufw rules while the firewall is off
   community.general.ufw:
     state: reset
   when:
     - firewall_ufw_rebuild_required | bool
-      or (firewall_ufw_ipv6_setting is defined and firewall_ufw_ipv6_setting.changed)
+    - "'Status: inactive' in firewall_ufw_status.stdout"
 
+# ufw restarts itself whenever a default policy is set, even to the value it
+# already has, and the firewall is open while it does. Only set a policy that
+# differs from the one in effect.
 - name: Set ufw default incoming policy # noqa args[module]
   community.general.ufw:
     direction: incoming
     policy: "{{ firewall_default_incoming_policy }}"
+  when: (firewall_default_incoming_policy ~ ' (incoming)') not in firewall_ufw_status.stdout
 
 - name: Set ufw default outgoing policy # noqa args[module]
   community.general.ufw:
     direction: outgoing
     policy: "{{ firewall_default_outgoing_policy }}"
+  when: (firewall_default_outgoing_policy ~ ' (outgoing)') not in firewall_ufw_status.stdout
 
 - name: Allow TCP ports with ufw
   community.general.ufw:
@@ -109,6 +145,56 @@
 - name: Enable ufw
   community.general.ufw:
     state: enabled
+
+- name: Read ufw user rules
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - show
+      - added
+  environment:
+    LC_ALL: C
+  register: firewall_ufw_added_rules
+  changed_when: false
+  check_mode: false
+  when: firewall_ufw_rebuild_required | bool
+
+# Plain "allow <port>" and "limit <port>" rules for ports that are not
+# declared. Rules are matched by port and protocol, never by their full text,
+# so the rule of a declared port is kept even when it carries a comment.
+- name: Compute undeclared ufw port rules
+  vars:
+    firewall_ufw_port_rules: >-
+      {{
+        firewall_ufw_added_rules.stdout_lines
+        | select('match', firewall_ufw_port_rule_pattern)
+        | list
+      }}
+    firewall_ufw_declared_ports: >-
+      {{
+        (firewall_effective_tcp_ports | map('string') | map('regex_replace', '$', '/tcp') | list)
+        + (firewall_effective_udp_ports | map('string') | map('regex_replace', '$', '/udp') | list)
+      }}
+  ansible.builtin.set_fact:
+    firewall_ufw_undeclared_port_rules: >-
+      {{
+        firewall_ufw_port_rules
+        | zip(firewall_ufw_port_rules | map('split') | map(attribute=2))
+        | rejectattr('1', 'in', firewall_ufw_declared_ports)
+        | map('first')
+        | list
+      }}
+  when: firewall_ufw_rebuild_required | bool
+
+# Each item looks like "ufw allow 8080/tcp" or "ufw limit 2022".
+- name: Remove undeclared port rules from ufw
+  community.general.ufw:
+    rule: "{{ item.split()[1] }}"
+    port: "{{ item.split()[2].split('/')[0] }}"
+    proto: "{{ (item.split()[2].split('/') + ['any'])[1] }}"
+    delete: true
+  loop: "{{ firewall_ufw_undeclared_port_rules | default([]) }}"
+  when: firewall_ufw_rebuild_required | bool
 
 - name: Store ufw ruleset fingerprint
   ansible.builtin.copy:
