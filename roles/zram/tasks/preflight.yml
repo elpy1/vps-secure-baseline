@@ -1,0 +1,30 @@
+---
+# The generator can only create swap when the running kernel has zram. Some
+# cloud kernels leave the module out (the Ubuntu 22.04 and 24.04 images, for
+# example), and containers cannot load modules at all. site.yml runs this
+# before it changes anything on the host.
+- name: Look for the zram kernel module
+  ansible.builtin.command:
+    argv:
+      - modinfo
+      - zram
+  register: zram_modinfo
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: zram_enabled | bool
+
+- name: Assert the running kernel supports zram
+  ansible.builtin.assert:
+    that:
+      - zram_modinfo.rc == 0
+    fail_msg: >-
+      zram_enabled is true, but the running kernel
+      ({{ ansible_facts['kernel'] }}) has no zram module on this host, so zram
+      swap cannot be set up. Set zram_enabled: false for this host, or install
+      the kernel package that provides the module and run the playbook again.
+      On Ubuntu, linux-modules-extra-$(uname -r) provides it for the running
+      kernel only. For -generic kernels, the linux-image-generic meta-package
+      also provides it for later kernels, but pulls in linux-firmware, a
+      download of several hundred MB.
+  when: zram_enabled | bool

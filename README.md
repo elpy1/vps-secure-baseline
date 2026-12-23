@@ -117,9 +117,19 @@ something newer.
 
    The baseline keeps `zram` enabled with a moderate `base_swappiness`
    for small web/app VPS instances. For DB-heavy hosts, consider
-   disabling `zram` or lowering `base_swappiness`. Setting
-   `zram_enabled: false` removes the managed generator config, stops the
-   managed `zram0` setup, and uninstalls the generator package.
+   disabling `zram` or lowering `base_swappiness`. Before it changes
+   anything, the playbook checks that the running kernel has the zram
+   module and stops with instructions if it does not. Stock Ubuntu 22.04
+   and 24.04 cloud images, for example, ship the module in a separate
+   package, and container-based hosts such as LXC cannot load kernel
+   modules. On those Ubuntu images, `linux-modules-extra-$(uname -r)`
+   covers the running kernel only: after a kernel update the host boots
+   without zram swap until the package for the new kernel is installed.
+   Every run makes sure that swap on `/dev/zram0` is active.
+   A changed `zram_fraction` is applied at once, which switches the zram
+   swap off briefly and moves its contents back into RAM. Setting
+   `zram_enabled: false` switches the zram swap off, removes the managed
+   generator config, and uninstalls the generator package.
 
    Setting `automatic_updates_enabled: false` disables the managed
    automatic-update timers, removes the managed config, and uninstalls the

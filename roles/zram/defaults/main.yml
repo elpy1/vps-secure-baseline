@@ -1,4 +1,8 @@
 ---
 zram_package_name: "{{ 'zram-generator' if ansible_facts['os_family'] == 'RedHat' else 'systemd-zram-generator' }}"
 zram_config_path: /etc/systemd/zram-generator.conf.d/10-baseline.conf
-zram_service_name: systemd-zram-setup@zram0.service
+zram_device_name: zram0
+zram_device_path: "/dev/{{ zram_device_name }}"
+zram_service_name: "systemd-zram-setup@{{ zram_device_name }}.service"
+zram_swap_unit_name: "dev-{{ zram_device_name }}.swap"
+zram_generator_path: /usr/lib/systemd/system-generators/zram-generator

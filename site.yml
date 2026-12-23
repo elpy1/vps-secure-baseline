@@ -53,6 +53,11 @@
             | list
           }}
 
+    - name: Check zram prerequisites before changing anything
+      ansible.builtin.include_role:
+        name: zram
+        tasks_from: preflight
+
   tasks:
     - name: Apply base prereq role tasks
       ansible.builtin.include_role:

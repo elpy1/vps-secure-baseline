@@ -2,19 +2,30 @@
 - name: Manage zram generator
   when: zram_enabled | bool
   block:
-    - name: Install zram generator package
-      ansible.builtin.package:
-        name: "{{ zram_package_name }}"
-        state: present
+    - name: Check the running kernel for zram support
+      ansible.builtin.include_tasks: preflight.yml
+
+    - name: Read active swap devices
+      ansible.builtin.command:
+        argv:
+          - swapon
+          - --noheadings
+          - --raw
+          - --show=NAME
+      register: zram_active_swaps
+      changed_when: false
+      check_mode: false
 
     - name: Ensure zram generator drop-in directory exists
       ansible.builtin.file:
-        path: /etc/systemd/zram-generator.conf.d
+        path: "{{ zram_config_path | dirname }}"
         state: directory
         owner: root
         group: root
         mode: "0755"
 
+    # Written before the package is installed, so that the device is never
+    # set up with the packaged defaults first.
     - name: Configure zram generator
       ansible.builtin.template:
         src: zram-generator.conf.j2
@@ -22,14 +33,126 @@
         owner: root
         group: root
         mode: "0644"
-      notify:
-        - Reload systemd
-        - Restart systemd-zram-setup
+      register: zram_config_result
+
+    - name: Install zram generator package
+      ansible.builtin.package:
+        name: "{{ zram_package_name }}"
+        state: present
+      register: zram_package_result
+
+    - name: End the dry run of this role here because the zram generator is not set up yet
+      ansible.builtin.meta: end_role
+      when:
+        - ansible_check_mode
+        - zram_config_result is changed or zram_package_result is changed
+
+    - name: Check for the zram device
+      ansible.builtin.stat:
+        path: "{{ zram_device_path }}"
+      register: zram_device_stat
+
+    # systemd runs the generator at boot and at every reload. It reads the
+    # configuration then, loads the zram module and creates the device. A
+    # reload is also what brings the device back when the module was only
+    # installed after boot.
+    - name: Reload systemd so the zram generator runs
+      ansible.builtin.systemd_service:
+        daemon_reload: true
+      changed_when: not zram_device_stat.stat.exists
+      when: >-
+        zram_config_result is changed
+        or zram_package_result is changed
+        or not zram_device_stat.stat.exists
+
+    # A device keeps its size until it is reset, and it cannot be reset while
+    # its swap is active. Both units are stopped explicitly, because a restart
+    # of the setup service has been seen to fail (Ubuntu 26.04) or to leave
+    # the service in the failed state (Debian 13).
+    - name: Apply a changed configuration to the active zram device
+      when:
+        - zram_config_result is changed
+        - zram_device_path in zram_active_swaps.stdout_lines
+      block:
+        - name: Stop zram swap and its setup service
+          ansible.builtin.systemd_service:
+            name: "{{ item }}"
+            state: stopped
+          loop:
+            - "{{ zram_swap_unit_name }}"
+            - "{{ zram_service_name }}"
+
+        # The setup service resets the device when it stops. On Ubuntu 26.04
+        # that reset has been seen to fail with "Device or resource busy"
+        # straight after swapoff, which leaves the device at its old size.
+        - name: Reset the zram device
+          ansible.builtin.command:
+            argv:
+              - "{{ zram_generator_path }}"
+              - --reset-device
+              - "{{ zram_device_name }}"
+          changed_when: false
+          failed_when: false
+
+    - name: Start zram swap
+      block:
+        - name: Start zram swap
+          ansible.builtin.systemd_service:
+            name: "{{ zram_swap_unit_name }}"
+            state: started
+
+      rescue:
+        # A setup that failed or was interrupted leaves the device
+        # initialised with no swap on it. It has to be reset before it can
+        # be set up again.
+        - name: Stop the zram setup service after a failed start
+          ansible.builtin.systemd_service:
+            name: "{{ zram_service_name }}"
+            state: stopped
+
+        - name: Reset the zram device after a failed start
+          ansible.builtin.command:
+            argv:
+              - "{{ zram_generator_path }}"
+              - --reset-device
+              - "{{ zram_device_name }}"
+          changed_when: true
+          failed_when: false
+
+        - name: Start zram swap after resetting the device
+          ansible.builtin.systemd_service:
+            name: "{{ zram_swap_unit_name }}"
+            state: started
+          register: zram_start_retry
+          failed_when: false
+
+    - name: Read active swap devices after starting zram swap
+      ansible.builtin.command:
+        argv:
+          - swapon
+          - --noheadings
+          - --raw
+          - --show=NAME
+      register: zram_active_swaps_started
+      changed_when: false
+      check_mode: false
+
+    - name: Assert zram swap is active
+      ansible.builtin.assert:
+        that:
+          - zram_device_path in zram_active_swaps_started.stdout_lines
+        fail_msg: >-
+          zram_enabled is true, but there is no active swap on
+          {{ zram_device_path }}.
+          {{ zram_start_retry.msg | default('') }}
+          Check "systemctl status {{ zram_service_name }} {{ zram_swap_unit_name }}"
+          on the host.
+      when: not ansible_check_mode
 
 - name: Remove zram generator
   when: not zram_enabled | bool
   block:
-    - name: Check whether managed zram setup unit exists
+    - name: Check whether the zram setup service exists
       ansible.builtin.command:
         argv:
           - systemctl
@@ -37,28 +160,92 @@
           - --property=LoadState
           - --value
           - "{{ zram_service_name }}"
-      register: zram_service_unit_state
+      register: zram_service_state
       changed_when: false
       failed_when: false
+      check_mode: false
       when: ansible_facts['service_mgr'] == 'systemd'
+
+    - name: Read active swap devices before removing zram
+      ansible.builtin.command:
+        argv:
+          - swapon
+          - --noheadings
+          - --raw
+          - --show=NAME
+      register: zram_active_swaps_before_removal
+      changed_when: false
+      check_mode: false
+
+    # Swap first: the device cannot be reset while its swap is in use.
+    - name: Stop managed zram swap
+      ansible.builtin.systemd_service:
+        name: "{{ zram_swap_unit_name }}"
+        state: stopped
+      when:
+        - zram_service_state.rc | default(1) == 0
+        - zram_service_state.stdout | default('') | trim != 'not-found'
+        - zram_device_path in zram_active_swaps_before_removal.stdout_lines
 
     - name: Stop managed zram setup service when present
       ansible.builtin.systemd_service:
         name: "{{ zram_service_name }}"
         state: stopped
       when:
-        - ansible_facts['service_mgr'] == 'systemd'
-        - zram_service_unit_state is defined
-        - zram_service_unit_state.rc == 0
-        - zram_service_unit_state.stdout | trim != 'not-found'
+        - zram_service_state.rc | default(1) == 0
+        - zram_service_state.stdout | default('') | trim != 'not-found'
+
+    # The service resets the device when it stops, but on Ubuntu 26.04 that
+    # reset has been seen to fail straight after swapoff. Do it again, and do
+    # not leave the service behind in the failed state.
+    - name: Reset the zram device and clear a failed stop of its setup service
+      ansible.builtin.command:
+        argv: "{{ item }}"
+      loop:
+        - ["{{ zram_generator_path }}", --reset-device, "{{ zram_device_name }}"]
+        - [systemctl, reset-failed, "{{ zram_service_name }}"]
+      changed_when: false
+      failed_when: false
+      when:
+        - zram_service_state.rc | default(1) == 0
+        - zram_service_state.stdout | default('') | trim != 'not-found'
 
     - name: Remove zram generator configuration
       ansible.builtin.file:
         path: "{{ zram_config_path }}"
         state: absent
-      notify: Reload systemd
+      register: zram_config_removal
 
     - name: Remove zram generator package
       ansible.builtin.package:
         name: "{{ zram_package_name }}"
         state: absent
+      register: zram_package_removal
+
+    # While the generated swap unit still exists, systemd starts it again by
+    # itself, for example with the next login session. Check once the package
+    # is gone.
+    - name: Make sure zram swap stays off
+      when:
+        - zram_config_removal is changed or zram_package_removal is changed
+        - not ansible_check_mode
+      block:
+        - name: Reload systemd so the generated zram units are gone
+          ansible.builtin.systemd_service:
+            daemon_reload: true
+
+        - name: Read active swap devices after removing zram
+          ansible.builtin.command:
+            argv:
+              - swapon
+              - --noheadings
+              - --raw
+              - --show=NAME
+          register: zram_active_swaps_after_removal
+          changed_when: false
+
+        - name: Stop zram swap that was started again during the removal
+          ansible.builtin.systemd_service:
+            name: "{{ zram_swap_unit_name }}"
+            state: stopped
+          when: zram_device_path in zram_active_swaps_after_removal.stdout_lines
