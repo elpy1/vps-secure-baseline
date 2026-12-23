@@ -177,10 +177,12 @@ something newer.
    ```
 
    To preview a run without changing the host, add `--check --diff`. The
-   only thing a preview still does is refresh the apt package lists. On a
-   host that has not been baselined yet the preview is partial: a role whose
-   package is not installed yet stops after reporting that it would install
-   it, and the SSH port is not switched.
+   only thing a preview still does is refresh the apt package lists; on a
+   Debian-family host without `python3-apt`, Ansible installs that package
+   first, because the refresh needs it. On a host that has not been
+   baselined yet the preview is partial: a role whose package is not
+   installed yet stops after reporting that it would install it, and the
+   SSH port is not switched.
 
    At the end of a run the playbook reports when the distro flags that the
    host needs a reboot to finish the applied updates, for example for a new
