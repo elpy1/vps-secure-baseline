@@ -145,26 +145,66 @@
     - sshd_port | int != 22
     - not (ansible_check_mode and sshd_selinux_packages_result is changed)
 
+# "become: false" alone is not enough: ansible_become set for the host in the
+# inventory overrides the keyword, and the answer would be root.
+- name: Read the login user of the current session
+  ansible.builtin.command:
+    argv:
+      - id
+      - -un
+  become: false
+  vars:
+    ansible_become: false
+  register: sshd_session_user
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Refuse to shut out the root login of the current session
+  when:
+    - sshd_session_user.stdout | default('') | trim == 'root'
+    - not sshd_skip_root_login_check | bool
+  block:
+    - name: Refuse to end root logins while logged in as root
+      ansible.builtin.assert:
+        that:
+          - sshd_permit_root_login_value not in ['no', 'forced-commands-only']
+        fail_msg: >-
+          Refusing to apply sshd_permit_root_login={{ sshd_permit_root_login_value }}
+          because the playbook is logged in as root, and root could not log
+          in again afterwards. Log in as a user with sudo rights instead, or
+          keep root logins with a key (sshd_permit_root_login:
+          prohibit-password). Set sshd_skip_root_login_check=true if another
+          user can log in and shutting root out is intended.
+
+    # With password authentication disabled, the preflight below covers this.
+    - name: Check root's authorized_keys file when root may only log in with a key
+      ansible.builtin.stat:
+        path: /root/.ssh/authorized_keys
+      register: sshd_root_authorized_keys
+      when: sshd_root_login_key_check | bool
+
+    - name: Refuse to limit root to key logins when root has no key
+      ansible.builtin.assert:
+        that:
+          - sshd_root_authorized_keys.stat.exists
+          - sshd_root_authorized_keys.stat.isreg
+          - sshd_root_authorized_keys.stat.size > 0
+        fail_msg: >-
+          Refusing to apply sshd_permit_root_login={{ sshd_permit_root_login_value }}
+          because the playbook is logged in as root, root may then only log
+          in with a key, and /root/.ssh/authorized_keys is missing or empty.
+          Add a public key for root first, or log in as a user with sudo
+          rights. Set sshd_skip_root_login_check=true if another user can log
+          in and shutting root out is intended, or
+          sshd_skip_authorized_keys_check=true if you use external SSH auth.
+      when: sshd_root_login_key_check | bool
+
 - name: Refuse to disable SSH passwords without file-backed keys
   when:
     - not sshd_password_authentication | bool
     - not sshd_skip_authorized_keys_check | bool
   block:
-    # "become: false" alone is not enough: ansible_become set for the host in
-    # the inventory overrides the keyword, and the answer would be root.
-    - name: Read the login user of the current session
-      ansible.builtin.command:
-        argv:
-          - id
-          - -un
-      become: false
-      vars:
-        ansible_become: false
-      register: sshd_session_user
-      changed_when: false
-      failed_when: false
-      check_mode: false
-
     - name: Ensure SSH access preflight has users to check
       ansible.builtin.assert:
         that:

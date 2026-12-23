@@ -46,6 +46,16 @@ sshd_expected_effective_settings: >-
       'x11forwarding ' ~ ('yes' if sshd_x11_forwarding | bool else 'no'),
     ]
   }}
+sshd_skip_root_login_check: false
+# With these settings root loses its password login while other users keep
+# theirs. With password authentication disabled for everyone, the
+# authorized_keys check covers a root login as well.
+sshd_root_login_key_check: >-
+  {{
+    sshd_permit_root_login_value in ['prohibit-password', 'without-password']
+    and sshd_password_authentication | bool
+    and not sshd_skip_authorized_keys_check | bool
+  }}
 sshd_skip_authorized_keys_check: false
 # The user of the running session is included because the inventory does not
 # have to name one: it can come from ssh_config or default to the local user.
