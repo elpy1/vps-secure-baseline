@@ -62,30 +62,46 @@
           Add that port to firewall_allowed_tcp_ports, or for the default SSH
           port on RHEL-family hosts allow the firewalld ssh service explicitly.
 
-    # SSH_CONNECTION ends with the port this login arrived on at the host.
-    # That is the port sshd and the firewall have to keep open, also when the
-    # controller reaches it through a forwarded port or an ssh_config entry.
-    # The sshd role reads it from the session, also when tasks run with
-    # become.
+    # The sshd role reads the SSH session the play runs in, also when tasks
+    # run with become.
     - name: Read the SSH session of the play
       ansible.builtin.include_role:
         name: sshd_config
         tasks_from: session
 
+    # The port sshd and the firewall have to keep open is the one this
+    # session arrived on at the host, read above from the session itself.
+    # Nothing from the controller stands in for it: the controller may reach
+    # the host through a forwarded port, and a port number that equals
+    # sshd_port there says nothing about the port in use on the host. The
+    # override only counts when there is no SSH session to read.
     - name: Resolve current SSH connection port
       ansible.builtin.set_fact:
-        sshd_session_port_known: "{{ sshd_session_port | length > 0 }}"
         sshd_current_connection_port: >-
           {{
             (
-              sshd_current_connection_port_override
-              | default(
-                  sshd_session_port
-                  | default(ansible_port | default(ansible_ssh_port | default(22)), true),
-                  true
-                )
+              sshd_session_port
+              | default(sshd_current_connection_port_override, true)
+              | default('', true)
             ) | string
           }}
+
+    - name: Refuse to change sshd and the firewall when the port of this session is unknown
+      ansible.builtin.assert:
+        that:
+          - >-
+            sshd_session_port | length > 0
+            or sshd_current_connection_port == (sshd_port | string)
+        fail_msg: >-
+          The playbook could not read which port of the host this session
+          arrived on, because the play does not run in an SSH session. It
+          does not change sshd or the firewall on a guess: both would close
+          the port in use if the guess were wrong. Run the playbook over
+          SSH. For a run on the host itself, set
+          sshd_current_connection_port_override to the port sshd is reached
+          on now. It has to be the same as sshd_port ({{ sshd_port }}),
+          because a change of the SSH port cannot be confirmed without an
+          SSH session.
 
     - name: Build transitional firewall port set for SSH changes
       ansible.builtin.set_fact:
@@ -97,21 +113,6 @@
             | unique
             | list
           }}
-
-    # Without the port from the session, the port to keep open would be a
-    # guess from the inventory, and the login on the new port could not be
-    # checked afterwards.
-    - name: Refuse to change the SSH port when the port of this session is unknown
-      ansible.builtin.assert:
-        that:
-          - sshd_session_port_known | bool or not sshd_reconnect_required | bool
-        fail_msg: >-
-          sshd_port is {{ sshd_port }}, and going by the inventory this
-          session uses port {{ sshd_current_connection_port }}, but the
-          playbook could not read from the session which port of the host it
-          really arrived on, because the play does not run in an SSH
-          session. It does not change the SSH port on a guess: run the
-          playbook over SSH to change the SSH port.
 
     - name: Check zram prerequisites before changing anything
       ansible.builtin.include_role:

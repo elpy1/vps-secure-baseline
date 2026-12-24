@@ -254,12 +254,16 @@ The port to keep open during the change is read from the running SSH session
 on the host, so it is right even when `ansible_port` is not set or the
 controller reaches the host through a forwarded port. Running with become,
 set in the inventory or forced with `-e ansible_become=true`, does not get in
-the way of that. If the session cannot be read at all, because the play does
-not run in an SSH session, the playbook refuses to change the port. Set
-`sshd_current_connection_port_override` only when another port has to stay
-open instead. The playbook then logs in on `sshd_port` at the same address: if
-the host is only reachable through port forwarding, forward the new port
+the way of that. The playbook then logs in on `sshd_port` at the same address:
+if the host is only reachable through port forwarding, forward the new port
 under the same number before the run.
+
+When the play does not run in an SSH session, for example when it is started
+on the host itself from the console or by a scheduled job, the playbook cannot
+tell which port is in use and stops before it changes anything. For such a
+run, set `sshd_current_connection_port_override` to the port sshd is reached
+on. It has to be the same as `sshd_port`: without an SSH session a port change
+cannot be confirmed. The variable has no effect when the session can be read.
 
 When host key verification is enabled, expect the first connection to the new
 port to be treated as a separate `known_hosts` entry. Review the new-port host
