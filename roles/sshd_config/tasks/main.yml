@@ -15,75 +15,6 @@
   changed_when: false
   check_mode: false
 
-- name: Read the state of Debian-family SSH socket activation
-  ansible.builtin.command:
-    argv:
-      - systemctl
-      - show
-      - --property=LoadState
-      - --property=ActiveState
-      - --property=UnitFileState
-      - "{{ sshd_socket_unit_name }}"
-  register: sshd_socket_unit_state
-  changed_when: false
-  failed_when: false
-  check_mode: false
-  when:
-    - ansible_facts['os_family'] == 'Debian'
-    - ansible_facts['service_mgr'] == 'systemd'
-
-# Ubuntu starts sshd through ssh.socket. The baseline runs it as a plain
-# service, so that the ports come from the sshd configuration alone. Done as
-# separate steps, the switch can end with an sshd that refuses every new
-# login (the script explains how). It is therefore one command on the host,
-# which stops sshd for a moment, and a unit of its own, so that it finishes
-# even when this connection is lost.
-- name: Hand sshd over from socket activation to the service
-  when:
-    - ansible_facts['os_family'] == 'Debian'
-    - ansible_facts['service_mgr'] == 'systemd'
-    - sshd_socket_unit_state.rc | default(1) == 0
-    - "'LoadState=loaded' in sshd_socket_unit_state.stdout_lines"
-    - >-
-      'ActiveState=active' in sshd_socket_unit_state.stdout_lines
-      or 'UnitFileState=enabled' in sshd_socket_unit_state.stdout_lines
-  block:
-    - name: Hand sshd over from socket activation to the service
-      ansible.builtin.command:
-        argv:
-          - systemd-run
-          - --quiet
-          - --wait
-          - --collect
-          - "--unit={{ sshd_socket_handover_unit_name }}"
-          - --description=Hand sshd over from socket activation to the service
-          - /bin/sh
-          - -c
-          - "{{ lookup('ansible.builtin.file', 'sshd-socket-handover.sh') }}"
-          - sh
-          - "{{ sshd_service_name }}.service"
-          - "{{ sshd_socket_unit_name }}"
-      changed_when: true
-
-  rescue:
-    - name: Stop because sshd could not be handed over
-      ansible.builtin.fail:
-        msg: >-
-          Could not switch sshd from {{ sshd_socket_unit_name }} to
-          {{ sshd_service_name }}.service. When the service does not start,
-          the switch puts socket activation back, so new logins should still
-          work, but check that before you close an open session. On the
-          host, "journalctl -u {{ sshd_socket_handover_unit_name }}" and
-          "systemctl status {{ sshd_socket_unit_name }}
-          {{ sshd_service_name }}.service" show what happened.
-
-- name: Ensure SSH service is enabled and started
-  ansible.builtin.systemd_service:
-    name: "{{ sshd_service_name }}"
-    enabled: true
-    state: started
-  when: ansible_facts['service_mgr'] == 'systemd'
-
 - name: Check for a managed SELinux SSH port marker
   ansible.builtin.stat:
     path: "{{ sshd_selinux_managed_port_marker_path }}"
@@ -140,6 +71,8 @@
     path: "{{ sshd_config_path }}"
   register: sshd_dropin_before
 
+# The drop-in is written and checked before the running sshd is touched. A
+# drop-in that fails a check is taken back, and sshd carries on as it was.
 - name: Manage sshd baseline drop-in safely
   block:
     - name: Install sshd baseline drop-in
@@ -156,6 +89,72 @@
       ansible.builtin.command: "{{ sshd_binary_path }} -t"
       changed_when: false
       when: sshd_dropin_result.changed
+
+    - name: Read the effective sshd configuration
+      ansible.builtin.command: "{{ sshd_binary_path }} -T"
+      register: sshd_effective_config
+      changed_when: false
+      check_mode: false
+      when: sshd_verify_effective_settings | bool
+
+    # sshd keeps the first value it reads for an option. A file that is read
+    # before the baseline drop-in, or a main configuration file that does not
+    # include the drop-in directory, would otherwise go unnoticed.
+    - name: Assert sshd uses the baseline settings
+      ansible.builtin.assert:
+        that:
+          - sshd_settings_not_in_effect | length == 0
+        fail_msg: >-
+          sshd would not use these baseline settings:
+          {{ sshd_settings_not_in_effect | join(', ') }}.
+          sshd keeps the first value it reads for an option, so another file
+          sets them before {{ sshd_config_path }} is read, or
+          /etc/ssh/sshd_config does not include
+          {{ sshd_config_path | dirname }}. Look for those options in
+          /etc/ssh/sshd_config and in the other files in that directory, or
+          set sshd_verify_effective_settings: false if the difference is
+          intended.
+      vars:
+        # Older OpenSSH versions print prohibit-password under its former
+        # name, without-password.
+        sshd_effective_settings: >-
+          {{
+            sshd_effective_config.stdout_lines
+            | map('regex_replace', '^permitrootlogin without-password$', 'permitrootlogin prohibit-password')
+            | list
+          }}
+        sshd_settings_not_in_effect: "{{ sshd_expected_effective_settings | difference(sshd_effective_settings) }}"
+      when:
+        - sshd_verify_effective_settings | bool
+        - not (ansible_check_mode and sshd_dropin_result is changed)
+
+    # Port is the exception to "the first value wins": every Port line adds a
+    # port, so one in another file keeps sshd on a port the baseline does not
+    # configure.
+    - name: Assert sshd uses no other ports than the baseline sets
+      ansible.builtin.assert:
+        that:
+          - sshd_unexpected_ports | length == 0
+        fail_msg: >-
+          sshd is also set to listen on port
+          {{ sshd_unexpected_ports | join(', ') }}, which the baseline does not
+          configure. Port lines add up, so a Port line in /etc/ssh/sshd_config
+          or in another file in {{ sshd_config_path | dirname }} adds it. Remove
+          that line and run the playbook again, or set
+          sshd_verify_effective_settings: false if the port is intended.
+      vars:
+        sshd_effective_ports: >-
+          {{
+            sshd_effective_config.stdout_lines
+            | select('match', '^port [0-9]+$')
+            | map('regex_replace', '^port ', '')
+            | unique
+            | list
+          }}
+        sshd_unexpected_ports: "{{ sshd_effective_ports | difference(sshd_listen_ports) }}"
+      when:
+        - sshd_verify_effective_settings | bool
+        - not (ansible_check_mode and sshd_dropin_result is changed)
 
   rescue:
     # Undo only what this run did. A failure before the file was replaced
@@ -185,9 +184,81 @@
     - name: Stop after rolling back the sshd drop-in
       ansible.builtin.fail:
         msg: >-
-          The sshd drop-in was not updated because installing or validating
-          it failed (see the error above). {{ sshd_config_path }} is back in
-          the state it was in before this run.
+          The sshd drop-in was not updated because installing or checking it
+          failed (see the error above). {{ sshd_config_path }} is back in the
+          state it was in before this run, and the running sshd was not
+          touched.
+
+- name: Read the state of Debian-family SSH socket activation
+  ansible.builtin.command:
+    argv:
+      - systemctl
+      - show
+      - --property=LoadState
+      - --property=ActiveState
+      - --property=UnitFileState
+      - "{{ sshd_socket_unit_name }}"
+  register: sshd_socket_unit_state
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - ansible_facts['service_mgr'] == 'systemd'
+
+# Ubuntu starts sshd through ssh.socket. The baseline runs it as a plain
+# service, so that the ports come from the sshd configuration alone. Done as
+# separate steps, the switch can end with an sshd that refuses every new
+# login (the script explains how). It is therefore one command on the host,
+# which stops sshd for a moment, and a unit of its own, so that it finishes
+# even when this connection is lost. It comes after the drop-in, because the
+# socket can listen on another port than the sshd configuration names: the
+# service has to start with the ports of the drop-in.
+- name: Hand sshd over from socket activation to the service
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - ansible_facts['service_mgr'] == 'systemd'
+    - sshd_socket_unit_state.rc | default(1) == 0
+    - "'LoadState=loaded' in sshd_socket_unit_state.stdout_lines"
+    - >-
+      'ActiveState=active' in sshd_socket_unit_state.stdout_lines
+      or 'UnitFileState=enabled' in sshd_socket_unit_state.stdout_lines
+  block:
+    - name: Hand sshd over from socket activation to the service
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - --quiet
+          - --wait
+          - --collect
+          - "--unit={{ sshd_socket_handover_unit_name }}"
+          - --description=Hand sshd over from socket activation to the service
+          - /bin/sh
+          - -c
+          - "{{ lookup('ansible.builtin.file', 'sshd-socket-handover.sh') }}"
+          - sh
+          - "{{ sshd_service_name }}.service"
+          - "{{ sshd_socket_unit_name }}"
+      changed_when: true
+
+  rescue:
+    - name: Stop because sshd could not be handed over
+      ansible.builtin.fail:
+        msg: >-
+          Could not switch sshd from {{ sshd_socket_unit_name }} to
+          {{ sshd_service_name }}.service. When the service does not start,
+          the switch puts socket activation back, so new logins should still
+          work, but check that before you close an open session. On the
+          host, "journalctl -u {{ sshd_socket_handover_unit_name }}" and
+          "systemctl status {{ sshd_socket_unit_name }}
+          {{ sshd_service_name }}.service" show what happened.
+
+- name: Ensure SSH service is enabled and started
+  ansible.builtin.systemd_service:
+    name: "{{ sshd_service_name }}"
+    enabled: true
+    state: started
+  when: ansible_facts['service_mgr'] == 'systemd'
 
 - name: Check whether sshd already listens on the configured port
   ansible.builtin.command:
@@ -225,70 +296,6 @@
     port: "{{ sshd_port | int }}"
     state: started
     timeout: 30
-
-- name: Read the effective sshd configuration
-  ansible.builtin.command: "{{ sshd_binary_path }} -T"
-  register: sshd_effective_config
-  changed_when: false
-  check_mode: false
-  when: sshd_verify_effective_settings | bool
-
-# sshd keeps the first value it reads for an option. A file that is read
-# before the baseline drop-in, or a main configuration file that does not
-# include the drop-in directory, would otherwise go unnoticed.
-- name: Assert sshd uses the baseline settings
-  ansible.builtin.assert:
-    that:
-      - sshd_settings_not_in_effect | length == 0
-    fail_msg: >-
-      sshd is not using these baseline settings:
-      {{ sshd_settings_not_in_effect | join(', ') }}.
-      sshd keeps the first value it reads for an option, so another file sets
-      them before {{ sshd_config_path }} is read, or /etc/ssh/sshd_config does
-      not include {{ sshd_config_path | dirname }}. Compare "sshd -T" with
-      those files, or set sshd_verify_effective_settings: false if the
-      difference is intended.
-  vars:
-    # Older OpenSSH versions print prohibit-password under its former name,
-    # without-password.
-    sshd_effective_settings: >-
-      {{
-        sshd_effective_config.stdout_lines
-        | map('regex_replace', '^permitrootlogin without-password$', 'permitrootlogin prohibit-password')
-        | list
-      }}
-    sshd_settings_not_in_effect: "{{ sshd_expected_effective_settings | difference(sshd_effective_settings) }}"
-  when:
-    - sshd_verify_effective_settings | bool
-    - not (ansible_check_mode and sshd_dropin_result is changed)
-
-# Port is the exception to "the first value wins": every Port line adds a
-# port, so one in another file keeps sshd on a port the baseline does not
-# configure.
-- name: Assert sshd uses no other ports than the baseline sets
-  ansible.builtin.assert:
-    that:
-      - sshd_unexpected_ports | length == 0
-    fail_msg: >-
-      sshd is also set to listen on port
-      {{ sshd_unexpected_ports | join(', ') }}, which the baseline does not
-      configure. Port lines add up, so a Port line in /etc/ssh/sshd_config
-      or in another file in {{ sshd_config_path | dirname }} adds it. Remove
-      that line and run the playbook again, or set
-      sshd_verify_effective_settings: false if the port is intended.
-  vars:
-    sshd_effective_ports: >-
-      {{
-        sshd_effective_config.stdout_lines
-        | select('match', '^port [0-9]+$')
-        | map('regex_replace', '^port ', '')
-        | unique
-        | list
-      }}
-    sshd_unexpected_ports: "{{ sshd_effective_ports | difference(sshd_listen_ports) }}"
-  when:
-    - sshd_verify_effective_settings | bool
-    - not (ansible_check_mode and sshd_dropin_result is changed)
 
 # The backup only exists so a rejected drop-in can be rolled back. Once sshd
 # runs with the new one, it would just pile up next to it.
