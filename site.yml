@@ -62,12 +62,12 @@
           Add that port to firewall_allowed_tcp_ports, or for the default SSH
           port on RHEL-family hosts allow the firewalld ssh service explicitly.
 
-    # The sshd role reads the SSH session the play runs in, also when tasks
-    # run with become.
-    - name: Read the SSH session of the play
+    # The checks of the sshd role that refuse a run, before any role changes
+    # the host. They also read the SSH session the play runs in.
+    - name: Check SSH access before changing anything
       ansible.builtin.include_role:
         name: sshd_config
-        tasks_from: session
+        tasks_from: preflight
 
     # The port sshd and the firewall have to keep open is the one this
     # session arrived on at the host, read above from the session itself.
