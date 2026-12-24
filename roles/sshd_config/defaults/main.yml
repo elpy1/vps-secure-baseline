@@ -64,7 +64,7 @@ sshd_authorized_keys_check_users: >-
     [
       ansible_user | default('', true),
       ansible_ssh_user | default('', true),
-      sshd_session_user.stdout | default('', true) | trim,
+      sshd_session_user | default('', true),
     ]
     | reject('equalto', '')
     | unique

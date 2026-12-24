@@ -17,30 +17,20 @@
     # A login that works proves nothing while it can still reach the old
     # port: a forwarded port, an ssh_config entry or a port given with -e,
     # which set_fact cannot override, may lead back to it.
-    - name: Read the SSH connection of the new session
-      ansible.builtin.command:
-        argv:
-          - printenv
-          - SSH_CONNECTION
-      become: false
-      vars:
-        ansible_become: false
-      register: sshd_new_session_connection
-      changed_when: false
-      failed_when: false
+    - name: Read the SSH session of the new login
+      ansible.builtin.include_role:
+        name: sshd_config
+        tasks_from: session
 
     - name: Assert the new session arrived on the configured SSH port
       ansible.builtin.assert:
         that:
-          - sshd_new_session_fields | length == 4
-          - sshd_new_session_fields[3] == (sshd_port | string)
+          - sshd_session_port == (sshd_port | string)
         fail_msg: >-
           Ansible logged in again, but not on port {{ sshd_port }} of the
           host. SSH_CONNECTION of the new session is
-          "{{ sshd_new_session_connection.stdout | default('') | trim }}";
-          its last field is the port the login arrived on.
-      vars:
-        sshd_new_session_fields: "{{ (sshd_new_session_connection.stdout | default('')).split() }}"
+          "{{ sshd_session_connection }}"; its last field is the port the
+          login arrived on.
 
   rescue:
     - name: Stop because a login on the new SSH port could not be confirmed

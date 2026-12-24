@@ -145,24 +145,12 @@
     - sshd_port | int != 22
     - not (ansible_check_mode and sshd_selinux_packages_result is changed)
 
-# "become: false" alone is not enough: ansible_become set for the host in the
-# inventory overrides the keyword, and the answer would be root.
-- name: Read the login user of the current session
-  ansible.builtin.command:
-    argv:
-      - id
-      - -un
-  become: false
-  vars:
-    ansible_become: false
-  register: sshd_session_user
-  changed_when: false
-  failed_when: false
-  check_mode: false
+- name: Read the SSH session of the play
+  ansible.builtin.import_tasks: session.yml
 
 - name: Refuse to shut out the root login of the current session
   when:
-    - sshd_session_user.stdout | default('') | trim == 'root'
+    - sshd_session_user == 'root'
     - not sshd_skip_root_login_check | bool
   block:
     - name: Refuse to end root logins while logged in as root
