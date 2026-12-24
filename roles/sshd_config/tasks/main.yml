@@ -213,7 +213,8 @@
 # which stops sshd for a moment, and a unit of its own, so that it finishes
 # even when this connection is lost. It comes after the drop-in, because the
 # socket can listen on another port than the sshd configuration names: the
-# service has to start with the ports of the drop-in.
+# service has to start with the ports of the drop-in, and the script checks
+# that it listens on the port in use before it leaves socket activation off.
 - name: Hand sshd over from socket activation to the service
   when:
     - ansible_facts['os_family'] == 'Debian'
@@ -239,6 +240,7 @@
           - sh
           - "{{ sshd_service_name }}.service"
           - "{{ sshd_socket_unit_name }}"
+          - "{{ sshd_socket_handover_ports | join(' ') }}"
       changed_when: true
 
   rescue:
@@ -247,7 +249,9 @@
         msg: >-
           Could not switch sshd from {{ sshd_socket_unit_name }} to
           {{ sshd_service_name }}.service. When the service does not start,
-          the switch puts socket activation back, so new logins should still
+          or does not listen on port
+          {{ sshd_socket_handover_ports | join(' and ') }} afterwards, the
+          switch puts socket activation back, so new logins should still
           work, but check that before you close an open session. On the
           host, "journalctl -u {{ sshd_socket_handover_unit_name }}" and
           "systemctl status {{ sshd_socket_unit_name }}
