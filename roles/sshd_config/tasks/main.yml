@@ -370,9 +370,12 @@
     - sshd_restart_result is skipped
     - sshd_dropin_result is changed
 
+# On the address this session arrived on, where there is one: sshd can be
+# set to listen on certain addresses only, and loopback need not be one of
+# them.
 - name: Wait for sshd to listen on the configured port
   ansible.builtin.wait_for:
-    host: 127.0.0.1
+    host: "{{ sshd_session_address | default('127.0.0.1', true) }}"
     port: "{{ sshd_port | int }}"
     state: started
     timeout: 30
