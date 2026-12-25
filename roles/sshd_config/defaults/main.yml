@@ -6,10 +6,14 @@ sshd_socket_unit_name: ssh.socket
 # The transient unit that switches sshd from socket activation to the service.
 sshd_socket_handover_unit_name: baseline-sshd-handover
 # The ports sshd has to listen on after that switch, or it is undone: the
-# port the controller is connected on while it moves to a new sshd_port,
-# otherwise sshd_port.
+# port the SSH session of the play arrived on. Without such a session, the
+# ports that are kept open in addition to sshd_port, otherwise sshd_port.
 sshd_socket_handover_ports: >-
-  {{ (sshd_transition_ports | map('string') | list) or [sshd_port | string] }}
+  {{
+    [sshd_session_port]
+    if sshd_session_port | default('', true) | length > 0
+    else ((sshd_transition_ports | map('string') | list) or [sshd_port | string])
+  }}
 # Ports sshd keeps open in addition to sshd_port. site.yml sets this to the
 # port the controller is still connected on while it moves to a new sshd_port.
 sshd_transition_ports: []

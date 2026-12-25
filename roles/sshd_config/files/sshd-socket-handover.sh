@@ -4,10 +4,14 @@
 # that started it goes away.
 #
 # usage: sh -c "<this text>" sh <service unit> <socket unit> "<port> ..."
+#          [<address>]
 #
-# The ports are those sshd has to listen on afterwards. The socket can have
-# been set to another port than the sshd configuration names, and the
-# service would then come up where nobody logs in.
+# The ports are those sshd has to listen on afterwards, and the address is
+# the one of this host that the SSH session of the play arrived on. The
+# socket can have been set to another port than the sshd configuration
+# names, and an address that sshd is limited to, in its configuration or on
+# its command line, has no effect while sshd is started through the socket.
+# The service would then come up where nobody logs in.
 #
 # systemd substitutes variables in a command before it runs it: a dollar sign
 # followed by an opening brace starts one, and two dollar signs become one.
@@ -27,6 +31,28 @@
 service=$1
 socket=$2
 ports=$3
+# An address of one interface only, such as fe80::1, comes with the name of
+# that interface behind it. Leave the name out: cut at the first character
+# that cannot be part of an address.
+address=$(echo "$4" | sed 's/[^0-9A-Fa-f.:].*//')
+case $address in
+  *:*) every=:: ;;
+  *) every=0.0.0.0 ;;
+esac
+
+# Succeeds when sshd listens on port $1 for connections to that address: on
+# the address itself, or on every address of its family, which "ss" prints
+# as 0.0.0.0, as [::] or, for both families at once, as *. Without an
+# address, any sshd that listens on the port will do.
+listens() {
+  if [ -z "$address" ]; then
+    ss -H -ltnp "sport = :$1" | grep -q '"sshd"'
+    return
+  fi
+  ss -H -ltnp "sport = :$1" | grep '"sshd"' | awk '{ print $4 }' |
+    sed -e 's/:[0-9]*$//' -e 's/[][]//g' -e 's/[^0-9A-Fa-f.:*].*//' |
+    grep -q -x -F -e "$address" -e "$every" -e '*'
+}
 
 systemctl --no-reload enable "$service" || exit 1
 systemctl --no-reload disable "$socket" || exit 1
@@ -60,7 +86,7 @@ if systemctl start "$service"; then
   missing=
   for port in $ports; do
     tries=0
-    until ss -H -ltnp "sport = :$port" | grep -q '"sshd"'; do
+    until listens "$port"; do
       tries=$((tries + 1))
       if [ "$tries" -ge 5 ]; then
         missing="$missing $port"
@@ -70,7 +96,11 @@ if systemctl start "$service"; then
     done
   done
   [ -n "$missing" ] || exit 0
-  echo "$service started, but sshd does not listen on port$missing"
+  if [ -n "$address" ]; then
+    echo "$service started, but sshd does not listen on port$missing of $address"
+  else
+    echo "$service started, but sshd does not listen on port$missing"
+  fi
 else
   echo "$service did not start"
 fi
