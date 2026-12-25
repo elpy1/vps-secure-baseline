@@ -95,7 +95,7 @@
       register: sshd_effective_config
       changed_when: false
       check_mode: false
-      when: sshd_verify_effective_settings | bool
+      when: sshd_verify_effective_settings | bool or sshd_session_address | length > 0
 
     # sshd keeps the first value it reads for an option. A file that is read
     # before the baseline drop-in, or a main configuration file that does not
@@ -158,6 +158,53 @@
           }}
       when:
         - sshd_verify_effective_settings | bool
+        - not (ansible_check_mode and sshd_dropin_result is changed)
+
+    # A ListenAddress or AddressFamily line limits where sshd listens. It has
+    # no effect while sshd is started through ssh.socket, or as long as a
+    # running sshd has not read its configuration again, so this session can
+    # have arrived on an address that sshd gives up with the hand-over or the
+    # reload below. This is not a comparison with the baseline: it also runs
+    # with sshd_verify_effective_settings turned off.
+    - name: Assert sshd keeps listening where this session arrived
+      ansible.builtin.assert:
+        that:
+          - sshd_session_listeners | intersect(sshd_effective_listeners) | length > 0
+        fail_msg: >-
+          This session arrived on {{ sshd_session_address }} port
+          {{ sshd_session_port }} of the host, and sshd would no longer
+          listen there: with the configuration files on the host it would
+          listen on {{ sshd_effective_listeners | join(' and ') }} only. A
+          ListenAddress line, which can also name a port, or an AddressFamily
+          line limits where sshd listens. It has no effect while sshd is
+          started through {{ sshd_socket_unit_name }}, or until sshd is
+          reloaded or restarted, which is why this login still worked. Look
+          for such a line in /etc/ssh/sshd_config and in the other files in
+          {{ sshd_config_path | dirname }}, and remove it or add the address
+          of this session. If it is the port that sshd would not listen on,
+          also check that /etc/ssh/sshd_config includes that directory.
+      vars:
+        sshd_effective_listeners: >-
+          {{
+            sshd_effective_config.stdout_lines
+            | select('match', '^listenaddress ')
+            | map('regex_replace', '^listenaddress ', '')
+            | map('regex_replace', ' rdomain .*$', '')
+            | list
+          }}
+        # The address itself, or every address of its family.
+        sshd_session_listeners: >-
+          {{
+            (
+              ['[' ~ sshd_session_address ~ ']', '[::]']
+              if ':' in sshd_session_address
+              else [sshd_session_address, '0.0.0.0']
+            )
+            | map('regex_replace', '$', ':' ~ sshd_session_port)
+            | list
+          }}
+      when:
+        - sshd_session_address | length > 0
         - not (ansible_check_mode and sshd_dropin_result is changed)
 
   rescue:
