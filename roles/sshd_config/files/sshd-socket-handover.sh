@@ -7,11 +7,12 @@
 #          [<address>]
 #
 # The ports are those sshd has to listen on afterwards, and the address is
-# the one of this host that the SSH session of the play arrived on. The
-# socket can have been set to another port than the sshd configuration
-# names, and an address that sshd is limited to, in its configuration or on
-# its command line, has no effect while sshd is started through the socket.
-# The service would then come up where nobody logs in.
+# the one of this host that the SSH session of the play arrived on, as sshd
+# reports it. The socket can have been set to another port than the sshd
+# configuration names, and an address or an interface that sshd is limited
+# to, in its configuration or on its command line, has no effect while sshd
+# is started through the socket. The service would then come up where nobody
+# logs in.
 #
 # systemd substitutes variables in a command before it runs it: a dollar sign
 # followed by an opening brace starts one, and two dollar signs become one.
@@ -31,27 +32,43 @@
 service=$1
 socket=$2
 ports=$3
-# An address of one interface only, such as fe80::1, comes with the name of
-# that interface behind it. Leave the name out: cut at the first character
-# that cannot be part of an address.
+# An address that belongs to one interface only, such as fe80::1, comes with
+# the name of that interface behind it. Another interface can have the same
+# address, so the name is part of where the session arrived. Split the two
+# at the first character that cannot be part of an address.
 address=$(echo "$4" | sed 's/[^0-9A-Fa-f.:].*//')
+interface=$(echo "$4" | sed -n 's/^[0-9A-Fa-f.:]*[^0-9A-Fa-f.:]//p')
 case $address in
   *:*) every=:: ;;
   *) every=0.0.0.0 ;;
 esac
+on=
+[ -z "$interface" ] || on=" $interface"
 
 # Succeeds when sshd listens on port $1 for connections to that address: on
 # the address itself, or on every address of its family, which "ss" prints
-# as 0.0.0.0, as [::] or, for both families at once, as *. Without an
-# address, any sshd that listens on the port will do.
+# as 0.0.0.0, as [::] or, for both families at once, as *.
+#
+# Behind the address of a listener that takes connections from one interface
+# only, "ss" prints the name of that interface. sshd binds such a listener
+# for an address like fe80::1, and for a routing domain (rdomain). It counts
+# when the address of the session names that same interface. An address that
+# names none does not tell through which interface the session came in, so
+# for such a session it does not count.
+#
+# Without an address, any sshd that listens on the port will do.
 listens() {
   if [ -z "$address" ]; then
     ss -H -ltnp "sport = :$1" | grep -q '"sshd"'
     return
   fi
+  # Each listener as its address, without the port and the brackets, then a
+  # space and the name of its interface where it has one.
   ss -H -ltnp "sport = :$1" | grep '"sshd"' | awk '{ print $4 }' |
-    sed -e 's/:[0-9]*$//' -e 's/[][]//g' -e 's/[^0-9A-Fa-f.:*].*//' |
-    grep -q -x -F -e "$address" -e "$every" -e '*'
+    sed -e 's/:[0-9]*$//' -e 's/^\[\([^]]*\)\]/\1/' \
+      -e 's/^\([0-9A-Fa-f.:*]*\)[^0-9A-Fa-f.:*]/\1 /' |
+    grep -q -x -F -e "$address" -e "$every" -e '*' \
+      -e "$address$on" -e "$every$on" -e "*$on"
 }
 
 systemctl --no-reload enable "$service" || exit 1
@@ -97,7 +114,7 @@ if systemctl start "$service"; then
   done
   [ -n "$missing" ] || exit 0
   if [ -n "$address" ]; then
-    echo "$service started, but sshd does not listen on port$missing of $address"
+    echo "$service started, but sshd does not listen on port$missing of $4"
   else
     echo "$service started, but sshd does not listen on port$missing"
   fi
