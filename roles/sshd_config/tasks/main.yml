@@ -184,6 +184,13 @@
     # have arrived on an address that sshd gives up with the hand-over or the
     # reload below. This is not a comparison with the baseline: it also runs
     # with sshd_verify_effective_settings turned off.
+    #
+    # An address that belongs to one interface only, such as fe80::1, is
+    # compared together with the name of that interface, which sshd puts
+    # behind it for the session and for the listener alike. A listener in a
+    # routing domain (rdomain) takes connections from the interfaces of that
+    # domain only. Whether this session came in through one of them is not
+    # known here, so such a listener does not count.
     - name: Assert sshd keeps listening where this session arrived
       ansible.builtin.assert:
         that:
@@ -200,15 +207,22 @@
           for such a line in /etc/ssh/sshd_config and in the other files in
           {{ sshd_config_path | dirname }}, and remove it or add the address
           of this session. If it is the port that sshd would not listen on,
-          also check that /etc/ssh/sshd_config includes that directory.
+          also check that /etc/ssh/sshd_config includes that directory.{{
+            sshd_rdomain_note
+          }}
       vars:
         sshd_effective_listeners: >-
           {{
             sshd_effective_config.stdout_lines
             | select('match', '^listenaddress ')
             | map('regex_replace', '^listenaddress ', '')
-            | map('regex_replace', ' rdomain .*$', '')
             | list
+          }}
+        sshd_rdomain_note: >-
+          {{
+            ' A listener with rdomain does not count: the role cannot tell whether this session came in through it.'
+            if sshd_effective_listeners | select('search', ' rdomain ') | list | length > 0
+            else ''
           }}
         # The address itself, or every address of its family.
         sshd_session_listeners: >-
