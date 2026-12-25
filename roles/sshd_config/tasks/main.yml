@@ -2,6 +2,24 @@
 - name: Check SSH access before changing anything
   ansible.builtin.import_tasks: preflight.yml
 
+# The role by itself does not move a session to another port. site.yml does:
+# it passes the port in use in sshd_transition_ports until a login on the new
+# port is confirmed. A dry run of site.yml gets here without that login.
+- name: Refuse to close the SSH port this session uses
+  ansible.builtin.assert:
+    that:
+      - sshd_session_port in sshd_listen_ports
+    fail_msg: >-
+      This session arrived on port {{ sshd_session_port }} of the host, and
+      sshd would no longer listen there: it is set to listen on port
+      {{ sshd_listen_ports | join(' and ') }} only. To move sshd to another
+      port, run the playbook (site.yml), which keeps the port in use open
+      until a login on the new one is confirmed, or pass the port in use in
+      sshd_transition_ports.
+  when:
+    - sshd_session_port | length > 0
+    - not ansible_check_mode
+
 - name: Ensure sshd drop-in directory exists
   ansible.builtin.file:
     path: /etc/ssh/sshd_config.d
