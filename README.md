@@ -27,7 +27,7 @@ Tested on **Rocky Linux 9, AlmaLinux 9, Debian 12 and 13, and Ubuntu 22.04,
 ## Prerequisites
 
 - **Controller:** the tested toolchain uses Python 3.12 and
-  `ansible-core 2.20.3`. Ansible 2.20 is the minimum supported version.
+  `ansible-core 2.20.12`. Ansible 2.20 is the minimum supported version.
 - **Host:** a systemd-based VPS, reachable over SSH as root or a user with
   sudo rights. Confirm key-based login works before running the playbook.
 - **zram:** enabled by default and requires kernel support. Some Ubuntu
@@ -92,7 +92,9 @@ all:
 
 For a sudo-capable login, change `ansible_user` and remove
 `ansible_become: false`; privilege escalation is enabled by default. If
-sudo needs a password, add `--ask-become-pass` to the run commands.
+sudo needs a password, add `--ask-become-pass` to the run commands. On
+Ubuntu 26.04 that needs a recent `ansible-core`, such as the pinned one;
+older versions time out waiting for the password prompt.
 
 ### 3. Set host-specific options
 
