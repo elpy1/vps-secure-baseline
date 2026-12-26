@@ -19,6 +19,19 @@
     - ansible_check_mode
     - fail2ban_package is changed
 
+# From Debian 13 on, the fail2ban package blocks addresses with nft. It asks
+# for nftables or iptables, and the official cloud image only has iptables.
+# Without nft, fail2ban lists an address as banned while it still gets
+# through.
+- name: Install nftables for the bans of fail2ban on Debian 13 and newer
+  ansible.builtin.package:
+    name: nftables
+    state: present
+  when:
+    - ansible_facts['distribution'] == 'Debian'
+    - ansible_facts['distribution_major_version'] | int >= 13
+  notify: Restart fail2ban
+
 - name: Ensure fail2ban jail.d exists
   ansible.builtin.file:
     path: /etc/fail2ban/jail.d

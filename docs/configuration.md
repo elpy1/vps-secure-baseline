@@ -50,6 +50,9 @@ On Rocky Linux and AlmaLinux:
   a repository carrying fail2ban. Those two packages are still installed
   on Debian-family hosts.
 
+On Debian 13 and newer, the baseline also installs `nftables`, which
+fail2ban uses there to block addresses.
+
 ### Automatic security updates
 
 `automatic_updates_enabled: true` enables `dnf-automatic` on Rocky/Alma
