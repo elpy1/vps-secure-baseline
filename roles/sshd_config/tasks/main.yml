@@ -365,10 +365,8 @@
   changed_when: false
   check_mode: false
 
-# A run that died between writing the drop-in and reloading sshd leaves
-# nothing to reload on the next run, and an sshd that still holds a listening
-# socket it inherited from ssh.socket ignores a new port on a reload. Decide
-# from the real listener instead of from "the file changed this run".
+# An sshd that still holds a listening socket it inherited from ssh.socket
+# ignores a new port on a reload. Decide from the real listener.
 - name: Restart sshd when a reload cannot apply the configured ports
   ansible.builtin.systemd_service:
     name: "{{ sshd_service_name }}"
@@ -376,13 +374,16 @@
   register: sshd_restart_result
   when: sshd_listen_probe.stdout | trim | length == 0
 
+# On every run, because the checks above read the configuration files and not
+# the running sshd. That one can still use older settings, for example when an
+# earlier run stopped between writing the drop-in and this reload. Open
+# sessions are not affected. Only a new drop-in counts as a change.
 - name: Reload sshd
   ansible.builtin.systemd_service:
     name: "{{ sshd_service_name }}"
     state: reloaded
-  when:
-    - sshd_restart_result is skipped
-    - sshd_dropin_result is changed
+  changed_when: sshd_dropin_result is changed
+  when: sshd_restart_result is skipped
 
 # On the address this session arrived on, where there is one: sshd can be
 # set to listen on certain addresses only, and loopback need not be one of

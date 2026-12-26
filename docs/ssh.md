@@ -89,6 +89,11 @@ The role writes `/etc/ssh/sshd_config.d/00-baseline.conf`, validates the
 configuration with `sshd -t`, and compares global `sshd -T` output with
 the intended settings before reloading or handing over sshd.
 
+Every run reloads sshd, so that the running daemon uses the checked
+configuration even if an earlier run was interrupted before its reload.
+The reload keeps open sessions and is reported as a change only when the
+drop-in changed.
+
 A failed install or configuration check restores the previous managed
 drop-in, or removes the new one if none existed, and leaves the running
 sshd untouched. Common causes include:
@@ -114,8 +119,8 @@ scope. Listeners with `rdomain` do not count because the role cannot
 establish whether the session arrived through that routing domain.
 
 This check still runs with `sshd_verify_effective_settings: false` and
-can refuse a converged host even when the run would not reload sshd.
-Correct the conflicting configuration before rerunning.
+can refuse a converged host too, because every run reloads sshd. Correct
+the conflicting configuration before rerunning.
 
 ## Ubuntu socket activation
 
